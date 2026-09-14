@@ -1,0 +1,63 @@
+name: ingesta
+
+on:
+  schedule:
+    # 07:00 UTC = 04:00 en Argentina. GitHub usa siempre UTC.
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+    inputs:
+      dias:
+        description: "Cuantos dias hacia atras buscar partidos"
+        required: false
+        default: "3"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ingesta
+  cancel-in-progress: false
+
+jobs:
+  correr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Bajar el repo
+        uses: actions/checkout@v4
+
+      - name: Preparar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Correr la ingesta
+        env:
+          API_KEY: ${{ secrets.API_KEY }}
+          LIMITE_DIARIO: ${{ vars.LIMITE_DIARIO || '100' }}
+          SEGUNDOS_ENTRE_LLAMADAS: ${{ vars.SEGUNDOS_ENTRE_LLAMADAS || '6.5' }}
+        run: python ingesta.py --dias "${{ github.event.inputs.dias || '3' }}"
+
+      - name: Guardar la base actualizada
+        run: |
+          git config user.name "ingesta"
+          git config user.email "actions@github.com"
+          git add -f futbol.db
+          if git diff --staged --quiet; then
+            echo "Sin cambios, no hay nada que guardar."
+          else
+            git commit -m "datos $(date -u +%Y-%m-%d)"
+            git push
+          fi
+
+      - name: Avisar al bot que refresque
+        if: success()
+        continue-on-error: true
+        env:
+          PUBLIC_URL: ${{ secrets.PUBLIC_URL }}
+          CLAVE_CRON: ${{ secrets.CLAVE_CRON }}
+        run: |
+          if [ -n "$PUBLIC_URL" ]; then
+            curl -s -m 30 "$PUBLIC_URL/refrescar?clave=$CLAVE_CRON" || true
+          fi

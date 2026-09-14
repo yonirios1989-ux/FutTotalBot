@@ -1,0 +1,3 @@
+# El proyecto usa solo la libreria estandar de Python.
+# Este archivo va vacio a proposito: sirve para que el hosting
+# detecte que es un proyecto Python.

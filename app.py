@@ -1,0 +1,241 @@
+# -*- coding: utf-8 -*-
+"""
+Servicio web del bot.
+
+Dos modos:
+    python app.py             webhook  (para el hosting)
+    python app.py --polling   polling  (para probar en Colab o en la PC)
+
+El bot solo LEE. La base la arma GitHub Actions una vez por dia y este
+servicio se la baja ya hecha, asi que responder consultas no consume
+nada de la cuota de API-Football.
+"""
+
+import io
+import os
+import sys
+import json
+import time
+import threading
+import urllib.parse
+import urllib.request
+import urllib.error
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import config
+import bot_core
+from futbol_db import DB
+
+TG = "https://api.telegram.org/bot{}/{}"
+HORAS_CACHE = 6
+
+_db = None
+_db_lock = threading.Lock()
+_bajada_en = 0.0
+_info_base = ""
+
+
+# ---------------------------------------------------------------
+# Telegram
+# ---------------------------------------------------------------
+
+def tg(metodo, **params):
+    datos = urllib.parse.urlencode(
+        {k: v for k, v in params.items() if v is not None}).encode()
+    req = urllib.request.Request(TG.format(config.TELEGRAM_TOKEN, metodo),
+                                 data=datos)
+    try:
+        with urllib.request.urlopen(req, timeout=70) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detalle = e.read().decode("utf-8")[:300]
+        print("Telegram {}: {}".format(e.code, detalle))
+        return {"ok": False, "error": detalle}
+
+
+def enviar(chat_id, texto):
+    tg("sendMessage", chat_id=chat_id, text=texto,
+       parse_mode="HTML", disable_web_page_preview="true")
+
+
+# ---------------------------------------------------------------
+# Base de datos: se baja ya armada
+# ---------------------------------------------------------------
+
+def bajar_base(forzar=False):
+    """Trae futbol.db desde DB_URL si esta vieja o no existe."""
+    global _db, _bajada_en, _info_base
+
+    with _db_lock:
+        fresca = (time.time() - _bajada_en) < HORAS_CACHE * 3600
+        if _db is not None and fresca and not forzar:
+            return _db
+
+        if config.DB_URL:
+            try:
+                req = urllib.request.Request(
+                    config.DB_URL,
+                    headers={"Cache-Control": "no-cache",
+                             "User-Agent": "futbolbot"})
+                if config.GITHUB_TOKEN:
+                    req.add_header("Authorization",
+                                   "Bearer " + config.GITHUB_TOKEN)
+                    req.add_header("Accept", "application/vnd.github.raw")
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    contenido = r.read()
+                with open(config.DB_PATH, "wb") as f:
+                    f.write(contenido)
+                _bajada_en = time.time()
+                _info_base = "\n<i>base actualizada recién ({} KB)</i>".format(
+                    len(contenido) // 1024)
+                print("Base bajada: {} KB".format(len(contenido) // 1024))
+            except Exception as e:
+                print("No pude bajar la base:", e)
+                _info_base = "\n<i>no pude actualizar la base: {}</i>".format(e)
+
+        if not os.path.exists(config.DB_PATH):
+            _db = None
+            return None
+
+        if _db is not None:
+            try:
+                _db.cerrar()
+            except Exception:
+                pass
+        _db = DB(config.DB_PATH)
+        return _db
+
+
+def obtener_db():
+    try:
+        return bajar_base()
+    except Exception as e:
+        print("Error abriendo la base:", e)
+        return None
+
+
+# ---------------------------------------------------------------
+# Procesar un update
+# ---------------------------------------------------------------
+
+def procesar(update):
+    msg = update.get("message") or update.get("edited_message")
+    if not msg:
+        return
+    chat_id = msg["chat"]["id"]
+    texto = msg.get("text") or ""
+    try:
+        db = obtener_db()
+        respuesta = bot_core.responder(db, chat_id, texto, _info_base)
+    except Exception as e:
+        print("Error procesando:", e)
+        respuesta = "Se me complicó con eso. Probá /ayuda"
+    if respuesta:
+        enviar(chat_id, respuesta)
+
+
+# ---------------------------------------------------------------
+# Modo webhook
+# ---------------------------------------------------------------
+
+RUTA_TG = "/tg/" + config.CLAVE_CRON
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass  # menos ruido en los logs del hosting
+
+    def _responder(self, codigo, texto):
+        cuerpo = texto.encode("utf-8")
+        self.send_response(codigo)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(cuerpo)))
+        self.end_headers()
+        self.wfile.write(cuerpo)
+
+    def do_GET(self):
+        ruta = urllib.parse.urlparse(self.path).path
+        params = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+
+        if ruta == "/":
+            self._responder(200, "ok")
+        elif ruta == "/refrescar":
+            if params.get("clave", [""])[0] != config.CLAVE_CRON:
+                self._responder(403, "clave incorrecta")
+                return
+            db = bajar_base(forzar=True)
+            self._responder(200, "base actualizada" if db else "sin base")
+        elif ruta == "/webhook":
+            if params.get("clave", [""])[0] != config.CLAVE_CRON:
+                self._responder(403, "clave incorrecta")
+                return
+            self._responder(200, json.dumps(registrar_webhook()))
+        else:
+            self._responder(404, "no existe")
+
+    def do_POST(self):
+        if urllib.parse.urlparse(self.path).path != RUTA_TG:
+            self._responder(404, "no existe")
+            return
+        largo = int(self.headers.get("Content-Length") or 0)
+        crudo = self.rfile.read(largo)
+        # contestarle a Telegram enseguida y procesar despues
+        self._responder(200, "ok")
+        try:
+            update = json.loads(crudo.decode("utf-8"))
+        except Exception:
+            return
+        threading.Thread(target=procesar, args=(update,), daemon=True).start()
+
+
+def registrar_webhook():
+    if not config.PUBLIC_URL:
+        print("Sin PUBLIC_URL: no registro webhook.")
+        return {"ok": False, "motivo": "falta PUBLIC_URL"}
+    url = config.PUBLIC_URL + RUTA_TG
+    r = tg("setWebhook", url=url, drop_pending_updates="true",
+           allowed_updates=json.dumps(["message"]))
+    print("setWebhook ->", r.get("ok"), r.get("description", ""))
+    return r
+
+
+def main_webhook():
+    if not config.TELEGRAM_TOKEN:
+        print("Falta la variable TELEGRAM_TOKEN")
+        return 1
+    threading.Thread(target=bajar_base, daemon=True).start()
+    registrar_webhook()
+    srv = ThreadingHTTPServer(("0.0.0.0", config.PORT), Handler)
+    print("Escuchando en el puerto {}".format(config.PORT))
+    srv.serve_forever()
+    return 0
+
+
+# ---------------------------------------------------------------
+# Modo polling (Colab / PC)
+# ---------------------------------------------------------------
+
+def main_polling():
+    if not config.TELEGRAM_TOKEN:
+        print("Falta la variable TELEGRAM_TOKEN")
+        return 1
+    tg("deleteWebhook", drop_pending_updates="true")
+    bajar_base()
+    print("Bot escuchando. Mandale /start desde Telegram.")
+    offset = None
+    while True:
+        try:
+            r = tg("getUpdates", offset=offset, timeout=50)
+        except Exception as e:
+            print("Reintento en 15s:", e)
+            time.sleep(15)
+            continue
+        for upd in r.get("result", []):
+            offset = upd["update_id"] + 1
+            procesar(upd)
+
+
+if __name__ == "__main__":
+    if "--polling" in sys.argv:
+        raise SystemExit(main_polling())
+    raise SystemExit(main_webhook())
