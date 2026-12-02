@@ -15,6 +15,11 @@ on:
         required: true
         default: "todas"
         options: ["todas", "en", "es", "it", "de", "fr", "ar"]
+      reiniciar_pitch:
+        description: "Eliminar registros anteriores de PitchAPI y reclasificar (solo una vez)"
+        type: boolean
+        required: false
+        default: false
   schedule:
     - cron: "23 10 * * *"
 
@@ -50,8 +55,11 @@ jobs:
         env:
           DIAS: ${{ inputs.dias }}
           LIGA: ${{ inputs.liga }}
+          REINICIAR: ${{ inputs.reiniciar_pitch }}
         run: |
-          python pitch_ingesta.py --dias "${DIAS:-7}" --liga "${LIGA:-todas}" --max-partidos 12
+          args=(--dias "${DIAS:-7}" --liga "${LIGA:-todas}" --max-partidos 12)
+          if [ "${REINICIAR:-false}" = "true" ]; then args+=(--reiniciar-pitch); fi
+          python pitch_ingesta.py "${args[@]}"
       - name: Validar SQLite
         run: |
           python - <<'PY'
