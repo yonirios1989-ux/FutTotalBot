@@ -28,6 +28,7 @@ Ejemplos:
 <code>/jugador Messi</code>
 <code>/equipo River</code>
 /estado — qué hay cargado
+/actualizar — buscar nueva base en GitHub
 
 <b>Historial y líneas</b>
 <code>/historial remates Ángel Correa 10</code>
@@ -220,6 +221,6 @@ def responder(db, chat_id, texto, info_base=""):
         return _jugador(db, args)
     if cmd == "equipo":
         return _equipo(db, args)
-    if cmd == "estado":
+    if cmd in ("estado", "actualizar"):
         return _estado(db, info_base)
     return "No conozco ese comando. Probá /ayuda"
