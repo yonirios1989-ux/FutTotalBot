@@ -52,6 +52,32 @@ class RivalTest(unittest.TestCase):
         self.assertIn("Cobertura parcial", msg)
         self.assertIn("NO totales definitivos", msg)
 
+    def test_faltas_recibidas_usa_clave_interna(self):
+        self.db.guardar_cobertura([
+            (-1, -2, "faltas_recibidas"),
+            (-1, -3, "faltas_recibidas"),
+        ])
+        equipo, partidos = self.db.rivales_concedidos("Instituto", "faltas", 5)
+        self.assertEqual(equipo["nombre"], "Instituto")
+        self.assertEqual(len(partidos), 1)
+        self.assertEqual(partidos[0]["valor"], 0)
+        self.assertEqual(partidos[0]["cubiertos"], 2)
+        respuesta = bot_core.responder(self.db, 22, "/rival faltas Instituto 5")
+        self.assertIn("faltas recibidas", respuesta)
+        self.assertIn("datos de 2/2 jugadores", respuesta)
+
+    def test_faltas_cometidas_usa_clave_interna(self):
+        self.db.guardar_cobertura([
+            (-1, -2, "faltas_cometidas"),
+            (-1, -3, "faltas_cometidas"),
+        ])
+        equipo, partidos = self.db.rivales_concedidos("Instituto", "cometidas", 5)
+        self.assertEqual(equipo["nombre"], "Instituto")
+        self.assertEqual(len(partidos), 1)
+        self.assertEqual(partidos[0]["valor"], 2)
+        respuesta = bot_core.responder(self.db, 22, "/rival cometidas Instituto 5")
+        self.assertIn("faltas cometidas", respuesta)
+
     def test_arco_rechazado(self):
         self.assertIn("tiros al arco aún no tienen cobertura",
                       bot_core.responder(self.db, 22,
