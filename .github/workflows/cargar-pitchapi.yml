@@ -1,0 +1,79 @@
+name: Cargar estadísticas desde PitchAPI
+
+on:
+  workflow_dispatch:
+    inputs:
+      dias:
+        description: "Ventana de partidos finalizados"
+        type: choice
+        required: true
+        default: "7"
+        options: ["3", "7", "14"]
+      liga:
+        description: "Liga para la prueba"
+        type: choice
+        required: true
+        default: "todas"
+        options: ["todas", "en", "es", "it", "de", "fr", "ar"]
+  schedule:
+    - cron: "23 10 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: futbol-db-pitchapi
+  cancel-in-progress: false
+
+jobs:
+  cargar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PITCH_API_KEY: ${{ secrets.PITCH_API_KEY }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Verificar clave
+        run: |
+          if [ -z "$PITCH_API_KEY" ]; then
+            echo "::error::Falta PITCH_API_KEY en GitHub Secrets"
+            exit 1
+          fi
+      - name: Pruebas de transformación de datos
+        run: python -m unittest discover -s tests -v
+      - name: Descargar y guardar estadísticas
+        shell: bash
+        env:
+          DIAS: ${{ inputs.dias }}
+          LIGA: ${{ inputs.liga }}
+        run: |
+          python pitch_ingesta.py --dias "${DIAS:-7}" --liga "${LIGA:-todas}" --max-partidos 12
+      - name: Validar SQLite
+        run: |
+          python - <<'PY'
+          import sqlite3
+          con = sqlite3.connect("futbol.db")
+          try:
+              assert con.execute("pragma integrity_check").fetchone()[0] == "ok"
+              partidos = con.execute("select count(*) from partidos where procesado=1").fetchone()[0]
+              jugadores = con.execute("select count(*) from stats_jugador").fetchone()[0]
+              assert partidos > 0 and jugadores > 0, "Base sin datos reales"
+              print("Validado:", partidos, "partidos;", jugadores, "filas de jugadores")
+          finally:
+              con.close()
+          PY
+      - name: Publicar base para Render
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f futbol.db
+          if git diff --cached --quiet; then
+            echo "No hubo cambios"
+          else
+            git commit -m "Actualizar futbol.db desde PitchAPI"
+            git push origin HEAD:main
+          fi
