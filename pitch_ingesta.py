@@ -115,6 +115,25 @@ def normalizar_jugadores(fixture_id, jugadores, equipos):
     return filas
 
 
+def cobertura_jugadores(fixture_id, jugadores, filas):
+    """Marcar únicamente métricas presentes en los datos crudos de PitchAPI."""
+    permitidos = {(fila[1], fila[3]) for fila in filas}
+    cobertura = []
+    for item in jugadores if isinstance(jugadores, list) else []:
+        player = item.get("player") or {}
+        pid, team = player.get("id"), item.get("team_id")
+        if not pid or not team:
+            continue
+        jugador_id, equipo_id = id_local(pid, "p"), id_local(team, "t")
+        if (jugador_id, equipo_id) not in permitidos:
+            continue
+        for metrica in metricas_grupos(item.get("stats")):
+            if metrica in ("remates", "atajadas", "faltas_recibidas",
+                           "faltas_cometidas", "goles", "asistencias"):
+                cobertura.append((fixture_id, jugador_id, metrica))
+    return cobertura
+
+
 class Cliente:
     def __init__(self, clave):
         self.clave = clave
@@ -212,7 +231,7 @@ def ejecutar(dias, liga_alias, max_partidos, cliente, db, hoy=None):
             registro = db.con.execute(
                 "SELECT procesado FROM partidos WHERE fixture_id=?", (fixture,)
             ).fetchone()
-            if registro and registro[0] == 1:
+            if registro and registro[0] == 1 and db.tiene_cobertura(fixture):
                 continue
             home = partido.get("home_team") or {}
             away = partido.get("away_team") or {}
@@ -241,6 +260,7 @@ def ejecutar(dias, liga_alias, max_partidos, cliente, db, hoy=None):
                     "estado": "FT",
                 })
                 db.guardar_stats(filas)
+                db.guardar_cobertura(cobertura_jugadores(fixture, jugadores, filas))
                 db.marcar_procesado(fixture)
                 procesados += 1
                 print(fecha, nombre_h, "vs", nombre_a, "jugadores:", len(filas))
@@ -256,9 +276,9 @@ def ejecutar(dias, liga_alias, max_partidos, cliente, db, hoy=None):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dias", type=int, default=3, choices=[1, 3, 7, 14])
+    parser.add_argument("--dias", type=int, default=7, choices=[1, 3, 7, 14, 30, 60, 90])
     parser.add_argument("--liga", default="en", choices=["todas", "en", "es", "it", "de", "fr", "ar"])
-    parser.add_argument("--max-partidos", type=int, default=12)
+    parser.add_argument("--max-partidos", type=int, default=60)
     parser.add_argument("--reiniciar-pitch", action="store_true",
                         help="Borrar solo registros PitchAPI (IDs negativos) y volver a cargarlos")
     args = parser.parse_args()
@@ -271,6 +291,7 @@ def main():
     try:
         if args.reiniciar_pitch:
             with db.con:
+                db.con.execute("DELETE FROM cobertura_stats WHERE fixture_id < 0")
                 db.con.execute("DELETE FROM stats_jugador WHERE fixture_id < 0")
                 db.con.execute("DELETE FROM partidos WHERE fixture_id < 0")
             print("Registros PitchAPI anteriores retirados para reclasificación")
