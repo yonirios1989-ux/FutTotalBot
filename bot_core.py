@@ -74,18 +74,25 @@ def _ranking(db, metrica, args):
                                por_90=por_90)
     donde = config.LIGAS[liga_id]["nombre"] if liga_id else "todas las ligas"
     if not filas:
-        return ("No hay datos de <b>{}</b> en {}.\n"
-                "Todavía no corrió la ingesta o esa liga no tiene cobertura."
-                .format(esc(titulo.lower()), esc(donde)))
+        return ("No hay jugadores con <b>{}</b> registrados y al menos "
+                "<b>{} minutos</b> en {}. Probá otra liga o ampliá "
+                "la cantidad de partidos; la base sí está conectada."
+                .format(esc(titulo.lower()), config.MINUTOS_MINIMOS,
+                        esc(donde)))
 
-    lineas = ["{:>2} {:<15}{:>4} {:>5}".format("#", "jugador", "tot", "x90")]
+    lineas = ["{:>2} {:<16}{:>3}{:>5}{:>5}{:>6}".format(
+        "#", "jugador", "PJ", "min", "tot", "x90")]
     for n, f in enumerate(filas, 1):
-        lineas.append("{:>2} {:<15}{:>4} {:>5}".format(
-            n, cortar(f["jugador"], 15), f["total"],
+        lineas.append("{:>2} {:<16}{:>3}{:>5}{:>5}{:>6}".format(
+            n, cortar(f["jugador"], 16), f["pj"], f["minutos"], f["total"],
             "{:.2f}".format(f["p90"] or 0)))
-    return "<b>{}</b> — {}{}\n<pre>{}</pre>\n<i>mín. {} minutos jugados</i>".format(
+    muestra_corta = any(f["pj"] < 3 for f in filas)
+    aviso = ("\n<i>⚠️ Muestra reducida: algunos jugadores tienen menos "
+             "de 3 partidos. No es una estimación fiable de probabilidad.</i>"
+             if muestra_corta else "")
+    return "<b>{}</b> — {}{}\n<pre>{}</pre>\n<i>mín. {} minutos jugados</i>{}".format(
         esc(titulo), esc(donde), " (cada 90')" if por_90 else "",
-        esc("\n".join(lineas)), config.MINUTOS_MINIMOS)
+        esc("\n".join(lineas)), config.MINUTOS_MINIMOS, aviso)
 
 
 def _jugador(db, args):
