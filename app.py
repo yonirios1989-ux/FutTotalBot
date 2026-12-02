@@ -90,7 +90,7 @@ def bajar_base(forzar=False):
                 req.add_header("Accept", "application/vnd.github.raw")
             with urllib.request.urlopen(req, timeout=60) as response:
                 contenido = response.read()
-            if not contenido.startswith(b"SQLite format 3\\x00"):
+            if not contenido.startswith(b"SQLite format 3\x00"):
                 raise ValueError("La URL no devolvió un archivo SQLite válido")
             carpeta = os.path.dirname(os.path.abspath(config.DB_PATH))
             with tempfile.NamedTemporaryFile(dir=carpeta, suffix=".db", delete=False) as tmp:
@@ -107,12 +107,12 @@ def bajar_base(forzar=False):
             os.replace(temp_path, config.DB_PATH)
             temp_path = None
             _bajada_en = time.time()
-            _info_base = "\\n<i>base actualizada recién ({} KB)</i>".format(
+            _info_base = "\n<i>base actualizada recién ({} KB)</i>".format(
                 len(contenido) // 1024)
             print("Base bajada y validada: {} KB".format(len(contenido) // 1024))
         except Exception as error:
             print("No pude actualizar la base:", error)
-            _info_base = "\\n<i>no pude actualizar la base; se conserva la anterior si existe</i>"
+            _info_base = "\n<i>no pude actualizar la base; se conserva la anterior si existe</i>"
         finally:
             if temp_path and os.path.exists(temp_path):
                 os.unlink(temp_path)
