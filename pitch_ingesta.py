@@ -21,13 +21,14 @@ from futbol_db import DB
 BASE = "https://api.pitchapi.dev/v1"
 # Códigos internos que FutTotalBot ya usa para filtrar ligas.
 LIGAS = {
-    "premier league": 39,
-    "laliga": 140,
-    "la liga": 140,
-    "serie a": 135,
-    "bundesliga": 78,
-    "ligue 1": 61,
-    "liga profesional": 128,
+    ("premier league", "england"): 39,
+    ("laliga", "spain"): 140,
+    ("la liga", "spain"): 140,
+    ("serie a", "italy"): 135,
+    ("bundesliga", "germany"): 78,
+    ("ligue 1", "france"): 61,
+    ("liga profesional", "argentina"): 128,
+    ("liga profesional de futbol", "argentina"): 128,
 }
 METRICAS = {
     "Minutes played": "minutos",
@@ -139,16 +140,18 @@ class Cliente:
 
 
 def liga_local(partido):
-    league = partido.get("league") or {}
-    nombre = (league.get("name") or "").strip().lower()
-    pais_obj = league.get("country") or ""
-    pais = (pais_obj.get("name") if isinstance(pais_obj, dict) else pais_obj).strip().lower()
-    if nombre in ("premier league",) and pais not in ("", "england", "inglaterra"):
+    """Exigir país y competición explícitos para evitar homónimos."""
+    liga = partido.get("league") or {}
+    if not isinstance(liga, dict):
         return None
-    if nombre in ("serie a",) and pais not in ("", "italy", "italia"):
+    nombre = (liga.get("name") or "").strip().lower()
+    pais_obj = liga.get("country") or ""
+    pais = (pais_obj.get("name") if isinstance(pais_obj, dict)
+            else pais_obj)
+    if not isinstance(pais, str):
         return None
-    return LIGAS.get(nombre)
-
+    pais = pais.strip().lower()
+    return LIGAS.get((nombre, pais))
 
 def nombre_equipo(obj):
     if isinstance(obj, dict):
@@ -177,6 +180,9 @@ def ejecutar(dias, liga_alias, max_partidos, cliente, db, hoy=None):
         for partido in partidos:
             lid = liga_local(partido)
             if not lid or (liga_elegida and lid != liga_elegida):
+                continue
+            if any(nombre_equipo(partido.get(c)) in ("Home", "Away", "Local", "Visitante")
+                   for c in ("home_team", "away_team")):
                 continue
             if partido.get("status") != "finished":
                 continue
@@ -234,6 +240,8 @@ def main():
     parser.add_argument("--dias", type=int, default=3, choices=[1, 3, 7, 14])
     parser.add_argument("--liga", default="en", choices=["todas", "en", "es", "it", "de", "fr", "ar"])
     parser.add_argument("--max-partidos", type=int, default=12)
+    parser.add_argument("--reiniciar-pitch", action="store_true",
+                        help="Borrar solo registros PitchAPI (IDs negativos) y volver a cargarlos")
     args = parser.parse_args()
     if not 1 <= args.max_partidos <= 150:
         parser.error("max-partidos debe estar entre 1 y 150")
@@ -242,6 +250,11 @@ def main():
         raise SystemExit("Falta PITCH_API_KEY")
     db = DB(config.DB_PATH)
     try:
+        if args.reiniciar_pitch:
+            with db.con:
+                db.con.execute("DELETE FROM stats_jugador WHERE fixture_id < 0")
+                db.con.execute("DELETE FROM partidos WHERE fixture_id < 0")
+            print("Registros PitchAPI anteriores retirados para reclasificación")
         cargados, fallos = ejecutar(args.dias, args.liga, args.max_partidos,
                                    Cliente(token), db)
         estado = db.estado()

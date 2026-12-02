@@ -8,6 +8,15 @@ from pitch_ingesta import id_local, numero, metricas_grupos, normalizar_jugadore
 
 
 class PitchIngestaTests(unittest.TestCase):
+    def test_no_confundir_ligas_de_distintos_paises(self):
+        from pitch_ingesta import liga_local
+        self.assertEqual(liga_local({"league": {"name": "Premier League", "country": "England"}}), 39)
+        self.assertIsNone(liga_local({"league": {"name": "Premier League", "country": "Russia"}}))
+        self.assertIsNone(liga_local({"league": {"name": "Serie A", "country": "Brazil"}}))
+        self.assertIsNone(liga_local({"league": {"name": "Liga Profesional", "country": "Ecuador"}}))
+        self.assertIsNone(liga_local({"league": {"name": "Premier League"}}))
+        self.assertEqual(liga_local({"league": {"name": "La Liga", "country": "Spain"}}), 140)
+
     def test_opaque_ids_stable_and_separate(self):
         self.assertEqual(id_local("m_demo", "m"), id_local("m_demo", "m"))
         self.assertLess(id_local("m_demo", "m"), 0)
@@ -66,8 +75,8 @@ class PitchIngestaTests(unittest.TestCase):
                     return {"matches": [{
                         "id": "m_one", "status": "finished",
                         "league": {"name": "Premier League", "country": "England"},
-                        "home_team": {"id": "t_h", "name": "Home"},
-                        "away_team": {"id": "t_a", "name": "Away"},
+                        "home_team": {"id": "t_h", "name": "Club Ejemplo"},
+                        "away_team": {"id": "t_a", "name": "Club Ensayo"},
                         "score_home": 1, "score_away": 2,
                     }]}
                 if ruta.endswith("/players"):
