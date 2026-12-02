@@ -9,6 +9,7 @@ import config
 from futbol_db import METRICAS
 from analisis_jugador import historial
 from analisis_rival import reporte_rival
+from analisis_cruce import informe as informe_cruce
 
 AYUDA = """<b>Estadísticas de fútbol</b>
 
@@ -41,7 +42,11 @@ Son frecuencias observadas, no predicciones.
 <b>Análisis de rivales</b>
 <code>/rival remates Instituto 5</code>
 <code>/rival faltas River Plate 10</code>
-Muestra lo registrado de adversarios y la cobertura de jugadores."""
+Muestra lo registrado de adversarios y la cobertura de jugadores.
+
+<b>Cruce descriptivo</b>
+<code>/cruce remates 3 Ángel Correa | Instituto 10</code>
+Compara la frecuencia del jugador y lo registrado contra el rival, sin generar pronósticos."""
 
 
 def esc(t):
@@ -199,6 +204,27 @@ def responder(db, chat_id, texto, info_base=""):
         return ("Todavía no hay base de datos cargada.\n"
                 "Corré el workflow <b>ingesta</b> en GitHub y probá de nuevo "
                 "en unos minutos.")
+
+    if cmd == "cruce":
+        # /cruce remates 3 Ángel Correa | Instituto 10
+        entrada = " ".join(args)
+        if "|" not in entrada:
+            return ("Usá <code>/cruce remates 3 Ángel Correa | Instituto 10</code>. "
+                    "Separá jugador y equipo rival con |")
+        izquierda, derecha = entrada.split("|", 1)
+        tokens = izquierda.strip().split()
+        if len(tokens) < 3 or not tokens[1].isdigit():
+            return "Indicá una métrica, una línea numérica y el jugador antes de |"
+        metrica, umbral = tokens[0].lower(), int(tokens[1])
+        jugador = " ".join(tokens[2:])
+        derecha = derecha.strip().split()
+        ventana = 10
+        if derecha and derecha[-1] in ("5", "10"):
+            ventana = int(derecha.pop())
+        rival = " ".join(derecha)
+        if not rival:
+            return "Falta el nombre del rival después de |"
+        return informe_cruce(db, metrica, umbral, jugador, rival, ventana)
 
     if cmd == "rival":
         if not args:
