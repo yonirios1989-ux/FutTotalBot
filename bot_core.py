@@ -87,12 +87,12 @@ def _ranking(db, metrica, args):
             n, cortar(f["jugador"], 16), f["pj"], f["minutos"], f["total"],
             "{:.2f}".format(f["p90"] or 0)))
     muestra_corta = any(f["pj"] < 3 for f in filas)
-    aviso = ("\\n<i>⚠️ Muestra reducida: algunos jugadores tienen menos "
+    aviso = ("\n<i>⚠️ Muestra reducida: algunos jugadores tienen menos "
              "de 3 partidos. No es una estimación fiable de probabilidad.</i>"
              if muestra_corta else "")
-    return "<b>{}</b> — {}{}\\n<pre>{}</pre>\\n<i>mín. {} minutos jugados</i>{}".format(
+    return "<b>{}</b> — {}{}\n<pre>{}</pre>\n<i>mín. {} minutos jugados</i>{}".format(
         esc(titulo), esc(donde), " (cada 90')" if por_90 else "",
-        esc("\\n".join(lineas)), config.MINUTOS_MINIMOS, aviso)
+        esc("\n".join(lineas)), config.MINUTOS_MINIMOS, aviso)
 
 
 def _jugador(db, args):
