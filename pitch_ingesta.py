@@ -9,7 +9,6 @@ import argparse
 import datetime as dt
 import hashlib
 import os
-import re
 import time
 import urllib.error
 import urllib.parse
@@ -142,7 +141,8 @@ class Cliente:
 def liga_local(partido):
     league = partido.get("league") or {}
     nombre = (league.get("name") or "").strip().lower()
-    pais = (league.get("country") or "").strip().lower()
+    pais_obj = league.get("country") or ""
+    pais = (pais_obj.get("name") if isinstance(pais_obj, dict) else pais_obj).strip().lower()
     if nombre in ("premier league",) and pais not in ("", "england", "inglaterra"):
         return None
     if nombre in ("serie a",) and pais not in ("", "italy", "italia"):
@@ -184,9 +184,6 @@ def ejecutar(dias, liga_alias, max_partidos, cliente, db, hoy=None):
             if not mid:
                 continue
             fixture = id_local(mid, "m")
-            if db.con.execute("SELECT procesado FROM partidos WHERE fixture_id=?",
-                              (fixture,)).fetchone() == (1,):
-                continue
             registro = db.con.execute(
                 "SELECT procesado FROM partidos WHERE fixture_id=?", (fixture,)
             ).fetchone()
