@@ -194,7 +194,7 @@ def temporada(liga_id, fecha):
     return d.year if liga_id == 128 or d.month >= 7 else d.year - 1
 
 
-def ejecutar(dias, liga_alias, max_partidos, cliente, db, hoy=None):
+def ejecutar(dias, liga_alias, max_partidos, cliente, db, hoy=None, offset_dias=0):
     hoy = hoy or dt.datetime.now(dt.timezone.utc).date()
     destino = {cfg["alias"]: lid for lid, cfg in config.LIGAS.items()}
     liga_elegida = destino.get(liga_alias) if liga_alias != "todas" else None
@@ -209,7 +209,7 @@ def ejecutar(dias, liga_alias, max_partidos, cliente, db, hoy=None):
     procesados = 0
     vistos = 0
     errores = 0
-    for offset in range(dias):
+    for offset in range(offset_dias, offset_dias + dias):
         fecha = (hoy - dt.timedelta(days=offset)).isoformat()
         datos = cliente.pedir("/date/" + fecha + "?status=played")
         partidos = datos.get("matches") if isinstance(datos, dict) else None
@@ -277,6 +277,8 @@ def ejecutar(dias, liga_alias, max_partidos, cliente, db, hoy=None):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--dias", type=int, default=7, choices=[1, 3, 7, 14, 30, 60, 90])
+    parser.add_argument("--offset-dias", type=int, default=0,
+                        help="Empezar N días antes de hoy para recuperar historia antigua")
     parser.add_argument("--liga", default="en", choices=["todas", "en", "es", "it", "de", "fr", "ar"])
     parser.add_argument("--max-partidos", type=int, default=60)
     parser.add_argument("--reiniciar-pitch", action="store_true",
@@ -284,6 +286,8 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.max_partidos <= 150:
         parser.error("max-partidos debe estar entre 1 y 150")
+    if not 0 <= args.offset_dias <= 365:
+        parser.error("offset-dias debe estar entre 0 y 365")
     token = os.environ.get("PITCH_API_KEY")
     if not token:
         raise SystemExit("Falta PITCH_API_KEY")
@@ -296,7 +300,7 @@ def main():
                 db.con.execute("DELETE FROM partidos WHERE fixture_id < 0")
             print("Registros PitchAPI anteriores retirados para reclasificación")
         cargados, fallos = ejecutar(args.dias, args.liga, args.max_partidos,
-                                   Cliente(token), db)
+                                   Cliente(token), db, offset_dias=args.offset_dias)
         estado = db.estado()
         print("Base:", estado["con_stats"], "partidos procesados y",
               estado["jugadores"], "jugadores únicos")

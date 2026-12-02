@@ -76,6 +76,31 @@ class PitchIngestaTests(unittest.TestCase):
             finally:
                 db.cerrar()
 
+    def test_historical_offset_uses_older_dates(self):
+        import datetime
+        class Fechas:
+            def __init__(self):
+                self.dias = []
+            def pedir(self, ruta):
+                if ruta == "/leagues":
+                    return {"leagues": [{"id": "l_eng", "name": "Premier League",
+                                         "country_code": "ENG"}]}
+                if ruta.startswith("/date/"):
+                    self.dias.append(ruta.split("/")[2].split("?")[0])
+                    return {"matches": []}
+                raise AssertionError(ruta)
+        with tempfile.TemporaryDirectory() as path:
+            db = DB(os.path.join(path, "test.db"))
+            try:
+                cliente = Fechas()
+                resultado = ejecutar(3, "todas", 20, cliente, db,
+                                    datetime.date(2026, 12, 2), offset_dias=20)
+                self.assertEqual(resultado, (0, 0))
+                self.assertEqual(cliente.dias,
+                                 ["2026-11-12", "2026-11-11", "2026-11-10"])
+            finally:
+                db.cerrar()
+
     def test_mocked_ingesta_and_repeat(self):
         class FakeClient:
             def pedir(self, ruta):
