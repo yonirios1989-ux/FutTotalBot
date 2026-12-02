@@ -59,7 +59,7 @@ class AppDbThreadTests(unittest.TestCase):
                  patch("app.urllib.request.urlopen", return_value=io.BytesIO(contenido)):
                 self.assertTrue(app.bajar_base(forzar=True))
                 self.assertTrue(os.path.exists(ruta))
-                self.assertTrue(app._info_base.startswith("\n<i>base actualizada"))
+                self.assertTrue(app._info_base.startswith("\n<i>última sincronización completada"))
                 con = sqlite3.connect(ruta)
                 try:
                     self.assertEqual(con.execute("SELECT COUNT(*) FROM stats_jugador").fetchone()[0], 1)
