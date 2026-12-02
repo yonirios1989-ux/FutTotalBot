@@ -172,13 +172,13 @@ class Handler(BaseHTTPRequestHandler):
         elif ruta == "/":
             self._responder(200, "FutTotalBot operativo. Panel: /scout")
         elif ruta == "/refrescar":
-            if params.get("clave", [""])[0] != config.CLAVE_CRON:
+            if not config.CLAVE_CRON or params.get("clave", [""])[0] != config.CLAVE_CRON:
                 self._responder(403, "clave incorrecta")
                 return
             db = bajar_base(forzar=True)
             self._responder(200, "base actualizada" if db else "sin base")
         elif ruta == "/webhook":
-            if params.get("clave", [""])[0] != config.CLAVE_CRON:
+            if not config.CLAVE_CRON or params.get("clave", [""])[0] != config.CLAVE_CRON:
                 self._responder(403, "clave incorrecta")
                 return
             self._responder(200, json.dumps(registrar_webhook()))
@@ -186,7 +186,7 @@ class Handler(BaseHTTPRequestHandler):
             self._responder(404, "no existe")
 
     def do_POST(self):
-        if urllib.parse.urlparse(self.path).path != RUTA_TG:
+        if not config.CLAVE_CRON or urllib.parse.urlparse(self.path).path != RUTA_TG:
             self._responder(404, "no existe")
             return
         largo = int(self.headers.get("Content-Length") or 0)
