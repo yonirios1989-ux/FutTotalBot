@@ -55,7 +55,19 @@ def _opciones(args):
     return liga_id, limite, por_90
 
 
+def _solo_pitch_sin_arco(db):
+    """PitchAPI tiene tiros totales, pero no validamos tiros al arco."""
+    total, pitch = db.con.execute(
+        "SELECT COUNT(*), SUM(CASE WHEN fixture_id < 0 THEN 1 ELSE 0 END) "
+        "FROM partidos WHERE procesado=1"
+    ).fetchone()
+    return total > 0 and total == (pitch or 0)
+
+
 def _ranking(db, metrica, args):
+    if metrica == "arco" and _solo_pitch_sin_arco(db):
+        return ("Tiros al arco por jugador aún no disponibles con PitchAPI. "
+                "No se reemplazan por remates totales ni por ceros.")
     liga_id, limite, por_90 = _opciones(args)
     titulo, filas = db.ranking(metrica, liga_id=liga_id, limite=limite,
                                minutos_minimos=config.MINUTOS_MINIMOS,
@@ -101,7 +113,10 @@ def _jugador(db, args):
                 f["faltas_recibidas"], p90(f["faltas_recibidas"]),
                 f["faltas_cometidas"], f["atajadas"], f["goles"],
                 "{:.2f}".format(f["rating"]) if f["rating"] else "-"))
-    return "\n\n".join(partes)
+    aviso = ("\n\n<i>Nota: tiros al arco sin cobertura validada en PitchAPI; "
+             "los ceros de ese campo no deben interpretarse como resultados.</i>"
+             if _solo_pitch_sin_arco(db) else "")
+    return "\n\n".join(partes) + aviso
 
 
 def _equipo(db, args):
@@ -122,7 +137,8 @@ def _equipo(db, args):
                 f["remates_arco"], f["remates_arco"] / pj,
                 f["faltas_recibidas"], f["faltas_recibidas"] / pj,
                 f["faltas_cometidas"], f["faltas_cometidas"] / pj,
-                f["atajadas"]))
+                f["atajadas"])) + ("\n<i>Tiros al arco no disponibles con esta fuente.</i>"
+                                  if _solo_pitch_sin_arco(db) else "")
 
 
 def _estado(db, extra=""):
