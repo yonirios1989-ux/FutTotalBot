@@ -76,6 +76,12 @@ def main():
             continue
         print("Estructura grupo", grupo.get("key", "?"), ":",
               {k: type(v).__name__ for k, v in grupo.items()})
+        contenido = grupo.get("stats")
+        if isinstance(contenido, dict):
+            print("  metricas:", ",".join(sorted(contenido)))
+            for metrica, valor in contenido.items():
+                if isinstance(valor, dict):
+                    print("  metrica", metrica, "campos:", ",".join(sorted(valor)))
         for clave, valor in grupo.items():
             if isinstance(valor, list) and valor:
                 primera = valor[0]
