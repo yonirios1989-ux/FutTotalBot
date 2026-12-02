@@ -47,6 +47,15 @@ CREATE TABLE IF NOT EXISTS stats_jugador (
 CREATE INDEX IF NOT EXISTS ix_stats_jugador ON stats_jugador (jugador_id);
 CREATE INDEX IF NOT EXISTS ix_stats_equipo  ON stats_jugador (equipo_id);
 
+-- Cobertura comprobada por partido/jugador/métrica. Los valores ausentes NO son ceros.
+CREATE TABLE IF NOT EXISTS cobertura_stats (
+    fixture_id INTEGER NOT NULL,
+    jugador_id INTEGER NOT NULL,
+    metrica TEXT NOT NULL,
+    PRIMARY KEY (fixture_id, jugador_id, metrica)
+);
+CREATE INDEX IF NOT EXISTS ix_cobertura_metrica ON cobertura_stats(metrica, jugador_id);
+
 CREATE TABLE IF NOT EXISTS cuota (
     dia     TEXT PRIMARY KEY,
     usados  INTEGER NOT NULL DEFAULT 0
@@ -163,6 +172,48 @@ class DB:
             filas,
         )
         self.con.commit()
+
+    def guardar_cobertura(self, filas):
+        """(fixture_id, jugador_id, metrica); solo valores realmente presentes."""
+        self.con.executemany(
+            "INSERT OR IGNORE INTO cobertura_stats "
+            "(fixture_id, jugador_id, metrica) VALUES (?,?,?)", filas)
+        self.con.commit()
+
+    def tiene_cobertura(self, fixture_id):
+        return self.con.execute(
+            "SELECT 1 FROM cobertura_stats WHERE fixture_id=? LIMIT 1",
+            (fixture_id,)).fetchone() is not None
+
+    def partidos_jugador(self, nombre, metrica, limite=10):
+        """Partidos con la métrica verificada, ordenados por fecha real.
+
+        No convierte métricas ausentes en cero. Descarta participaciones de
+        menos de 1 minuto. La identidad se resuelve por jugador_id.
+        """
+        if metrica not in METRICAS or metrica == "arco":
+            raise ValueError("Métrica sin cobertura verificada")
+        columna = METRICAS[metrica][0]
+        jugador = self.con.execute("""
+            SELECT jugador_id, MAX(jugador) AS nombre, SUM(minutos) AS minutos
+              FROM stats_jugador
+             WHERE jugador LIKE ?
+             GROUP BY jugador_id ORDER BY minutos DESC LIMIT 1
+        """, ("%" + nombre + "%",)).fetchone()
+        if jugador is None:
+            return None, []
+        filas = self.con.execute("""
+            SELECT p.fecha, p.local, p.visitante, p.liga_id, s.equipo,
+                   s.minutos, s.{col} AS valor
+              FROM stats_jugador s
+              JOIN partidos p ON p.fixture_id=s.fixture_id
+              JOIN cobertura_stats c ON c.fixture_id=s.fixture_id
+                AND c.jugador_id=s.jugador_id AND c.metrica=?
+             WHERE s.jugador_id=? AND s.minutos > 0
+             ORDER BY p.fecha DESC, p.fixture_id DESC LIMIT ?
+        """.format(col=columna),
+            (metrica, jugador["jugador_id"], limite)).fetchall()
+        return jugador, filas
 
     # ---------------- consultas ----------------
 
