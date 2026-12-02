@@ -284,8 +284,8 @@ def main():
     parser.add_argument("--reiniciar-pitch", action="store_true",
                         help="Borrar solo registros PitchAPI (IDs negativos) y volver a cargarlos")
     args = parser.parse_args()
-    if not 1 <= args.max_partidos <= 150:
-        parser.error("max-partidos debe estar entre 1 y 150")
+    if not 1 <= args.max_partidos <= 500:
+        parser.error("max-partidos debe estar entre 1 y 500")
     if not 0 <= args.offset_dias <= 365:
         parser.error("offset-dias debe estar entre 0 y 365")
     token = os.environ.get("PITCH_API_KEY")
