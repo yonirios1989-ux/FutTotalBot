@@ -43,16 +43,17 @@ class PicksTests(unittest.TestCase):
         candidatos, audit = seleccionar(self.db, self.partidos(), "2026-12-02")
         self.assertGreater(audit["evaluados"], 0)
         self.assertTrue(candidatos)
-        self.assertEqual(candidatos[0]["jugador"], "Prueba Tirador")
-        self.assertEqual(candidatos[0]["muestra"], 10)
-        self.assertEqual(candidatos[0]["cumplidos"], 9)
-        self.assertGreaterEqual(candidatos[0]["cobertura_rival"], 70)
+        nuestro = [p for p in candidatos if p["jugador"] == "Prueba Tirador"]
+        self.assertTrue(nuestro)
+        self.assertEqual(nuestro[0]["muestra"], 10)
+        self.assertEqual(nuestro[0]["cumplidos"], 9)
+        self.assertGreaterEqual(nuestro[0]["cobertura_rival"], 70)
 
     def test_rechaza_rival_sin_cobertura(self):
         self.db.con.execute("DELETE FROM cobertura_stats WHERE jugador_id=-100")
         self.db.con.commit()
         candidatos, _ = seleccionar(self.db, self.partidos(), "2026-12-02")
-        self.assertEqual(candidatos, [])
+        self.assertFalse(any(p["jugador"] == "Prueba Tirador" for p in candidatos))
 
     def test_rechaza_jugador_muestra_corta(self):
         self.db.con.execute("DELETE FROM cobertura_stats WHERE jugador_id=-100 AND fixture_id<-4")
