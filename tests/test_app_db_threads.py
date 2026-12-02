@@ -66,6 +66,25 @@ class AppDbThreadTests(unittest.TestCase):
                 finally:
                     con.close()
 
+    def test_actualizar_fuerza_descarga_y_responde_estado(self):
+        with tempfile.TemporaryDirectory() as carpeta:
+            ruta = os.path.join(carpeta, "futbol.db")
+            db = DB(ruta)
+            db.guardar_partido(dict(fixture_id=123, liga_id=39, temporada=2026,
+                fecha="2026-12-01", local="Club Local", visitante="Club Visita",
+                goles_local=1, goles_visitante=1, estado="FT"))
+            db.cerrar()
+            mensajes = []
+            llamadas = []
+            with patch.object(config, "DB_PATH", ruta), \
+                 patch.object(config, "DB_URL", ""), \
+                 patch.object(app, "_bajada_en", 0.0), \
+                 patch.object(app, "bajar_base", side_effect=lambda forzar=False: llamadas.append(forzar) or True), \
+                 patch.object(app, "enviar", side_effect=lambda chat, msg: mensajes.append(msg)):
+                app.procesar({"message": {"chat": {"id": 1234}, "text": "/actualizar"}})
+            self.assertIn(True, llamadas)
+            self.assertIn("partidos en base", mensajes[0])
+
     def test_telegram_estado_responde(self):
         with tempfile.TemporaryDirectory() as carpeta:
             ruta = os.path.join(carpeta, "futbol.db")
