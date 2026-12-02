@@ -38,6 +38,8 @@ class HistorialTests(unittest.TestCase):
         self.assertIn("3+: <b>1/2</b> (50%)", respuesta)
         self.assertNotIn("2026-11-28", respuesta)
         self.assertIn("Muestra muy pequeña", respuesta)
+        self.assertIn("vs. Club Dos: <b>3</b> (90 min)", respuesta)
+        self.assertNotIn("<pre>", respuesta)
 
     def test_linea_es_mayor_o_igual(self):
         respuesta = bot_core.responder(
