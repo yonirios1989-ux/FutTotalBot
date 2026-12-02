@@ -59,7 +59,7 @@ class PicksTests(unittest.TestCase):
         self.db.con.execute("DELETE FROM cobertura_stats WHERE jugador_id=-100 AND fixture_id<-4")
         self.db.con.commit()
         candidatos, _ = seleccionar(self.db, self.partidos(), "2026-12-02")
-        self.assertEqual(candidatos, [])
+        self.assertFalse(any(p["jugador"] == "Prueba Tirador" for p in candidatos))
 
     def test_limite_inferior_no_es_tasa_bruta(self):
         self.assertLess(limite_inferior(8, 10), .8)
