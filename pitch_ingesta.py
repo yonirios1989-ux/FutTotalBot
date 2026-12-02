@@ -240,6 +240,8 @@ def main():
     parser.add_argument("--dias", type=int, default=3, choices=[1, 3, 7, 14])
     parser.add_argument("--liga", default="en", choices=["todas", "en", "es", "it", "de", "fr", "ar"])
     parser.add_argument("--max-partidos", type=int, default=12)
+    parser.add_argument("--reiniciar-pitch", action="store_true",
+                        help="Borrar solo registros PitchAPI (IDs negativos) y volver a cargarlos")
     args = parser.parse_args()
     if not 1 <= args.max_partidos <= 150:
         parser.error("max-partidos debe estar entre 1 y 150")
@@ -248,6 +250,11 @@ def main():
         raise SystemExit("Falta PITCH_API_KEY")
     db = DB(config.DB_PATH)
     try:
+        if args.reiniciar_pitch:
+            with db.con:
+                db.con.execute("DELETE FROM stats_jugador WHERE fixture_id < 0")
+                db.con.execute("DELETE FROM partidos WHERE fixture_id < 0")
+            print("Registros PitchAPI anteriores retirados para reclasificación")
         cargados, fallos = ejecutar(args.dias, args.liga, args.max_partidos,
                                    Cliente(token), db)
         estado = db.estado()
