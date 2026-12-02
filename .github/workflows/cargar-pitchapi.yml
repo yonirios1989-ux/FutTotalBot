@@ -33,6 +33,7 @@ on:
         default: false
   schedule:
     - cron: "23 10 * * *"
+    - cron: "37 11 * * 0"
 
 permissions:
   contents: write
@@ -71,12 +72,18 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "push" ]; then
             DIAS=90
-            OFFSET=20
+            OFFSET=35
             MAX_PARTIDOS=110
           elif [ "${{ github.event_name }}" = "schedule" ]; then
-            DIAS=14
-            OFFSET=0
-            MAX_PARTIDOS=40
+            if [ "${{ github.event.schedule }}" = "37 11 * * 0" ]; then
+              DIAS=90
+              OFFSET=20
+              MAX_PARTIDOS=100
+            else
+              DIAS=14
+              OFFSET=0
+              MAX_PARTIDOS=40
+            fi
           else
             MAX_PARTIDOS=120
           fi
