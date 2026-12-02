@@ -154,7 +154,8 @@ def responder(db, chat_id, texto, info_base=""):
             extra = ("\n\n<i>Tu chat_id: <code>{}</code> — cargalo en la "
                      "variable CHATS_PERMITIDOS para dejar el bot privado.</i>"
                      .format(chat_id))
-        return AYUDA + extra
+        panel = ("\n\n<b>Scout Analyzer:</b> " + config.PUBLIC_URL + "/scout") if config.PUBLIC_URL else ""
+        return AYUDA + extra + panel
 
     if db is None:
         return ("Todavía no hay base de datos cargada.\n"
