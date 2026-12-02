@@ -43,8 +43,19 @@ class CruceTest(unittest.TestCase):
         self.assertIn("Cobertura incompleta", msg)
         self.assertIn("no es un pronóstico", msg)
 
+    def test_cruce_con_vs_sin_barra(self):
+        msg = bot_core.responder(
+            self.db, 5, "/cruce remates 3 Jugador Prueba vs Instituto 10")
+        self.assertIn("Cruce: Jugador Prueba vs. Instituto", msg)
+        self.assertIn("3+: 1/2 (50% observado)", msg)
+
+    def test_cruce_con_vs_mayusculas(self):
+        msg = bot_core.responder(
+            self.db, 5, "/cruce remates 3 Jugador Prueba VS Instituto 10")
+        self.assertIn("Cruce: Jugador Prueba vs. Instituto", msg)
+
     def test_sin_separador(self):
-        self.assertIn("Separá jugador y equipo", bot_core.responder(
+        self.assertIn("Separá jugador y rival", bot_core.responder(
             self.db, 5, "/cruce remates 3 Jugador Prueba Instituto 10"))
 
     def test_arco_no_disponible(self):

@@ -45,7 +45,7 @@ Son frecuencias observadas, no predicciones.
 Muestra lo registrado de adversarios y la cobertura de jugadores.
 
 <b>Cruce descriptivo</b>
-<code>/cruce remates 3 Ángel Correa | Instituto 10</code>
+<code>/cruce remates 3 Ángel Correa vs Instituto 10</code>
 Compara la frecuencia del jugador y lo registrado contra el rival, sin generar pronósticos."""
 
 
@@ -208,10 +208,16 @@ def responder(db, chat_id, texto, info_base=""):
     if cmd == "cruce":
         # /cruce remates 3 Ángel Correa | Instituto 10
         entrada = " ".join(args)
-        if "|" not in entrada:
-            return ("Usá <code>/cruce remates 3 Ángel Correa | Instituto 10</code>. "
-                    "Separá jugador y equipo rival con |")
-        izquierda, derecha = entrada.split("|", 1)
+        # Se puede separar con | o con "vs", más fácil de teclear en móvil.
+        if "|" in entrada:
+            izquierda, derecha = entrada.split("|", 1)
+        else:
+            partes_vs = re.split(r"\s+vs\.?\s+", entrada, maxsplit=1,
+                                  flags=re.IGNORECASE)
+            if len(partes_vs) != 2:
+                return ("Usá <code>/cruce remates 3 Ángel Correa vs Instituto 10</code>. "
+                        "Separá jugador y rival con la palabra vs")
+            izquierda, derecha = partes_vs
         tokens = izquierda.strip().split()
         if len(tokens) < 3 or not tokens[1].isdigit():
             return "Indicá una métrica, una línea numérica y el jugador antes de |"
