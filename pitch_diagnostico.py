@@ -70,6 +70,23 @@ def main():
                 contenido = grupo.get("stats", [])
                 claves = [x.get("key") for x in contenido if isinstance(x, dict)]
                 print("Grupo:", grupo.get("key", "?"), "claves:", ",".join(str(k) for k in claves[:60]))
+    # Imprime solo nombres de claves y tipos, nunca valores sensibles.
+    for grupo in grupos if isinstance(grupos, list) else []:
+        if not isinstance(grupo, dict):
+            continue
+        print("Estructura grupo", grupo.get("key", "?"), ":",
+              {k: type(v).__name__ for k, v in grupo.items()})
+        for clave, valor in grupo.items():
+            if isinstance(valor, list) and valor:
+                primera = valor[0]
+                print("  lista", clave, "elemento:",
+                      sorted(primera) if isinstance(primera, dict) else type(primera).__name__)
+                if isinstance(primera, dict):
+                    for subclave, subvalor in primera.items():
+                        if isinstance(subvalor, (dict, list)):
+                            print("    objeto", subclave, "claves:",
+                                  sorted(subvalor) if isinstance(subvalor, dict)
+                                  else type(subvalor[0]).__name__ if subvalor else "vacía")
     print("Diagnóstico terminado sin modificar la base actual.")
 
 if __name__ == "__main__":
