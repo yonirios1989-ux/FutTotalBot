@@ -2,6 +2,10 @@ name: Verificar conexión PitchAPI
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'pitch_diagnostico.py'
 
 permissions:
   contents: read
