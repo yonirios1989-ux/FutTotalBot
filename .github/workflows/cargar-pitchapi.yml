@@ -1,6 +1,11 @@
 name: Cargar estadísticas desde PitchAPI
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'pitch_ingesta.py'
+      - '.github/workflows/cargar-pitchapi.yml'
   workflow_dispatch:
     inputs:
       dias:
@@ -55,7 +60,7 @@ jobs:
         env:
           DIAS: ${{ inputs.dias }}
           LIGA: ${{ inputs.liga }}
-          REINICIAR: ${{ inputs.reiniciar_pitch }}
+          REINICIAR: ${{ github.event_name == 'push' && 'true' || inputs.reiniciar_pitch }}
         run: |
           args=(--dias "${DIAS:-7}" --liga "${LIGA:-todas}" --max-partidos 12)
           if [ "${REINICIAR:-false}" = "true" ]; then args+=(--reiniciar-pitch); fi
