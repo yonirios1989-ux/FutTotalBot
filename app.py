@@ -55,8 +55,22 @@ def tg(metodo, **params):
 
 
 def enviar(chat_id, texto):
-    tg("sendMessage", chat_id=chat_id, text=texto,
-       parse_mode="HTML", disable_web_page_preview="true")
+    """Avisar de fallos de entrega y recuperar mensajes con HTML inválido."""
+    respuesta = tg("sendMessage", chat_id=chat_id, text=texto,
+                   parse_mode="HTML", disable_web_page_preview="true")
+    if respuesta.get("ok"):
+        return True
+    print("Fallo enviando respuesta HTML a chat:", chat_id,
+          str(respuesta.get("error", ""))[:240])
+    import re
+    import html
+    plano = html.unescape(re.sub(r"<[^>]+>", "", texto))
+    segundo = tg("sendMessage", chat_id=chat_id, text=plano[:4000],
+                 disable_web_page_preview="true")
+    if not segundo.get("ok"):
+        print("Fallo enviando respuesta alternativa a chat:", chat_id,
+              str(segundo.get("error", ""))[:240])
+    return bool(segundo.get("ok"))
 
 
 # ---------------------------------------------------------------
@@ -153,7 +167,10 @@ def procesar(update):
         if db is not None:
             db.cerrar()
     if respuesta:
-        enviar(chat_id, respuesta)
+        try:
+            enviar(chat_id, respuesta)
+        except Exception as error:
+            print("Error enviando Telegram:", type(error).__name__, str(error)[:250])
 
 
 # ---------------------------------------------------------------
@@ -229,7 +246,7 @@ def registrar_webhook():
         print("Sin PUBLIC_URL: no registro webhook.")
         return {"ok": False, "motivo": "falta PUBLIC_URL"}
     url = config.PUBLIC_URL + RUTA_TG
-    r = tg("setWebhook", url=url, drop_pending_updates="true",
+    r = tg("setWebhook", url=url, drop_pending_updates="false",
            allowed_updates=json.dumps(["message"]))
     print("setWebhook ->", r.get("ok"), r.get("description", ""))
     return r
