@@ -26,8 +26,6 @@ on:
           - it
           - de
           - fr
-  schedule:
-    - cron: '17 10 * * *'
 
 permissions:
   contents: write

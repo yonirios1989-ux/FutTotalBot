@@ -1,0 +1,94 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from futbol_db import DB
+from pitch_ingesta import id_local, numero, metricas_grupos, normalizar_jugadores, ejecutar
+
+
+class PitchIngestaTests(unittest.TestCase):
+    def test_opaque_ids_stable_and_separate(self):
+        self.assertEqual(id_local("m_demo", "m"), id_local("m_demo", "m"))
+        self.assertLess(id_local("m_demo", "m"), 0)
+        self.assertNotEqual(id_local("m_demo", "m"), id_local("p_demo", "p"))
+
+    def test_stats_only_known_numeric_fields(self):
+        grupos = [
+            {"key": "top_stats", "stats": {
+                "Minutes played": {"key": "minutesPlayed", "stat": {"type": "integer", "value": 85}},
+                "Total shots": {"key": "totalShots", "stat": {"type": "integer", "value": 3}},
+                "Saves": {"key": "saves", "stat": {"type": "integer", "value": 4}},
+            }},
+            {"key": "duels", "stats": {
+                "Fouls committed": {"key": "fouls", "stat": {"type": "integer", "value": 2}},
+                "Was fouled": {"key": "wasFouled", "stat": {"type": "integer", "value": 1}},
+            }},
+        ]
+        x = metricas_grupos(grupos)
+        self.assertEqual(x["minutos"], 85)
+        self.assertEqual(x["remates"], 3)
+        self.assertEqual(x["atajadas"], 4)
+        self.assertEqual(x["faltas_cometidas"], 2)
+        self.assertEqual(x["faltas_recibidas"], 1)
+        self.assertIsNone(numero({"type": "boolean", "value": True}))
+
+    def test_rows_and_db(self):
+        grupos = [{"key": "top_stats", "stats": {
+            "Minutes played": {"key": "minutesPlayed", "stat": {"type": "integer", "value": 90}},
+            "Total shots": {"key": "shots", "stat": {"type": "integer", "value": 2}},
+        }}]
+        jugadores = [{"player": {"id": "p_test", "name": "Jugador Prueba"},
+                     "team_id": "t_home", "stats": grupos}]
+        mid = id_local("m_test", "m")
+        filas = normalizar_jugadores(mid, jugadores, {"t_home": "Equipo Local"})
+        self.assertEqual(len(filas), 1)
+        self.assertEqual(filas[0][7], 2)
+        self.assertEqual(filas[0][8], 0)  # tiros al arco aún no validados
+        with tempfile.TemporaryDirectory() as path:
+            db = DB(os.path.join(path, "test.db"))
+            try:
+                db.guardar_partido(dict(fixture_id=mid, liga_id=39,
+                                       temporada=2026, fecha="2026-12-01",
+                                       local="Equipo Local", visitante="Visitante",
+                                       goles_local=1, goles_visitante=0, estado="FT"))
+                db.guardar_stats(filas)
+                db.marcar_procesado(mid)
+                self.assertEqual(db.estado()["jugadores"], 1)
+                self.assertEqual(db.estado()["con_stats"], 1)
+            finally:
+                db.cerrar()
+
+    def test_mocked_ingesta_and_repeat(self):
+        class FakeClient:
+            def pedir(self, ruta):
+                if ruta.startswith("/date/"):
+                    return {"matches": [{
+                        "id": "m_one", "status": "finished",
+                        "league": {"name": "Premier League", "country": "England"},
+                        "home_team": {"id": "t_h", "name": "Home"},
+                        "away_team": {"id": "t_a", "name": "Away"},
+                        "score_home": 1, "score_away": 2,
+                    }]}
+                if ruta.endswith("/players"):
+                    return [{"player": {"id": "p_1", "name": "Nombre"},
+                             "team_id": "t_h", "stats": [
+                         {"key": "top_stats", "stats": {
+                            "Minutes played": {"key": "min", "stat": {"type": "integer", "value": 90}},
+                            "Total shots": {"key": "shot", "stat": {"type": "integer", "value": 1}}
+                         }}
+                    ]}]
+                raise RuntimeError("endpoint inesperado")
+        with tempfile.TemporaryDirectory() as path:
+            db = DB(os.path.join(path, "test.db"))
+            try:
+                date = __import__("datetime").date(2026, 12, 2)
+                self.assertEqual(ejecutar(1, "en", 5, FakeClient(), db, date), (1, 0))
+                self.assertEqual(ejecutar(1, "en", 5, FakeClient(), db, date), (0, 0))
+                self.assertEqual(db.estado()["con_stats"], 1)
+            finally:
+                db.cerrar()
+
+
+if __name__ == "__main__":
+    unittest.main()
