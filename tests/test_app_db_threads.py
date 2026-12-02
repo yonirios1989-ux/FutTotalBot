@@ -35,6 +35,37 @@ class AppDbThreadTests(unittest.TestCase):
                 self.assertFalse(hilo.is_alive())
             self.assertEqual(problemas, [])
 
+    def test_descarga_sqlite_autentica_y_salto_de_linea(self):
+        import io
+        import sqlite3
+        with tempfile.TemporaryDirectory() as carpeta:
+            ruta = os.path.join(carpeta, "futbol.db")
+            fuente = os.path.join(carpeta, "origen.db")
+            db = DB(fuente)
+            try:
+                db.guardar_partido(dict(fixture_id=123, liga_id=39, temporada=2026,
+                    fecha="2026-12-01", local="Local", visitante="Visita",
+                    goles_local=1, goles_visitante=0, estado="FT"))
+                db.guardar_stats([(123, 321, "Jugador", 10, "Local", "F", 90,
+                    1, 0, 0, 0, 0, 1, 0, 0, None)])
+                db.marcar_procesado(123)
+            finally:
+                db.cerrar()
+            with open(fuente, "rb") as archivo:
+                contenido = archivo.read()
+            self.assertTrue(contenido.startswith(b"SQLite format 3\\x00"))
+            with patch.object(config, "DB_PATH", ruta), \\
+                 patch.object(config, "DB_URL", "https://example.test/futbol.db"), \\
+                 patch("app.urllib.request.urlopen", return_value=io.BytesIO(contenido)):
+                self.assertTrue(app.bajar_base(forzar=True))
+                self.assertTrue(os.path.exists(ruta))
+                self.assertTrue(app._info_base.startswith("\\n<i>base actualizada"))
+                con = sqlite3.connect(ruta)
+                try:
+                    self.assertEqual(con.execute("SELECT COUNT(*) FROM stats_jugador").fetchone()[0], 1)
+                finally:
+                    con.close()
+
     def test_telegram_estado_responde(self):
         with tempfile.TemporaryDirectory() as carpeta:
             ruta = os.path.join(carpeta, "futbol.db")
