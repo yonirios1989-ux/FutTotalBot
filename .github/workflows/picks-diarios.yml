@@ -1,0 +1,80 @@
+name: Selección automática de picks estadísticos
+
+on:
+  schedule:
+    - cron: "51 11 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - picks_engine.py
+      - picks_consulta.py
+      - .github/workflows/picks-diarios.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: futtotal-picks
+  cancel-in-progress: false
+
+jobs:
+  generar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      PITCH_API_KEY: ${{ secrets.PITCH_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Pruebas del motor
+        run: python -m unittest discover -s tests -v
+      - name: Generar candidatos con partidos próximos
+        run: |
+          if [ -z "$PITCH_API_KEY" ]; then
+            echo "::error::Falta la clave PITCH_API_KEY"
+            exit 1
+          fi
+          python picks_engine.py --salida picks.json
+      - name: Publicar informe del día
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add picks.json
+          if git diff --cached --quiet; then
+            echo "Informe sin modificaciones"
+          else
+            git commit -m "Actualizar candidatos estadísticos diarios"
+            git push origin HEAD:main
+          fi
+      - name: Notificar por Telegram (solo si están configurados los secretos)
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python - <<'PY'
+          import json, os, urllib.parse, urllib.request
+          from picks_engine import mensaje
+          with open("picks.json", encoding="utf-8") as f:
+              informe = json.load(f)
+          token = os.environ.get("TELEGRAM_TOKEN", "")
+          destinos = [x.strip() for x in os.environ.get("TELEGRAM_CHAT_ID", "").split(",") if x.strip()]
+          if not token or not destinos:
+              print("Avisos Telegram pendientes de configurar: TELEGRAM_TOKEN y TELEGRAM_CHAT_ID")
+          elif not informe.get("candidatos"):
+              print("Sin candidatos que superen los filtros; no se envían alertas vacías")
+          else:
+              for chat in destinos:
+                  if not chat.lstrip("-").isdigit():
+                      raise ValueError("TELEGRAM_CHAT_ID debe ser numérico")
+                  payload = urllib.parse.urlencode({"chat_id": chat, "text": mensaje(informe)}).encode()
+                  req = urllib.request.Request(
+                      "https://api.telegram.org/bot" + token + "/sendMessage", data=payload)
+                  with urllib.request.urlopen(req, timeout=20) as r:
+                      respuesta = json.load(r)
+                  if not respuesta.get("ok"):
+                      raise RuntimeError("Telegram rechazó la notificación")
+              print("Informe enviado a", len(destinos), "chats")
+          PY
