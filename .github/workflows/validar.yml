@@ -16,3 +16,24 @@ jobs:
         run: python -m compileall -q app.py bot_core.py futbol_api.py futbol_db.py ingesta.py config.py
       - name: Ejecutar pruebas
         run: python -m unittest discover -s tests -v
+      - name: Diagnosticar cobertura de la base existente (sin modificarla)
+        run: |
+          python - <<'PY'
+          import sqlite3
+          from pathlib import Path
+          path = Path("futbol.db")
+          if not path.exists():
+              print("Sin fichero futbol.db en repositorio")
+          else:
+              con = sqlite3.connect(str(path))
+              try:
+                  q = con.execute("""SELECT COUNT(*), SUM(CASE WHEN remates > 0 THEN 1 ELSE 0 END),
+                         SUM(CASE WHEN minutos >= 270 THEN 1 ELSE 0 END), MAX(minutos),
+                         SUM(remates), SUM(atajadas), SUM(faltas_recibidas)
+                         FROM stats_jugador""").fetchone()
+                  print("Resumen filas, remates positivos, >=270 min, máximo min, total tiros, atajadas, faltas:",q)
+                  print("Muestras:", con.execute("""SELECT jugador, minutos, remates, atajadas
+                         FROM stats_jugador WHERE remates>0 ORDER BY remates DESC LIMIT 4""").fetchall())
+              finally:
+                  con.close()
+          PY
