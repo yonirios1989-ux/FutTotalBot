@@ -53,13 +53,13 @@ class AppDbThreadTests(unittest.TestCase):
                 db.cerrar()
             with open(fuente, "rb") as archivo:
                 contenido = archivo.read()
-            self.assertTrue(contenido.startswith(b"SQLite format 3\\x00"))
-            with patch.object(config, "DB_PATH", ruta), \\
-                 patch.object(config, "DB_URL", "https://example.test/futbol.db"), \\
+            self.assertTrue(contenido.startswith(b"SQLite format 3\x00"))
+            with patch.object(config, "DB_PATH", ruta), \
+                 patch.object(config, "DB_URL", "https://example.test/futbol.db"), \
                  patch("app.urllib.request.urlopen", return_value=io.BytesIO(contenido)):
                 self.assertTrue(app.bajar_base(forzar=True))
                 self.assertTrue(os.path.exists(ruta))
-                self.assertTrue(app._info_base.startswith("\\n<i>base actualizada"))
+                self.assertTrue(app._info_base.startswith("\n<i>base actualizada"))
                 con = sqlite3.connect(ruta)
                 try:
                     self.assertEqual(con.execute("SELECT COUNT(*) FROM stats_jugador").fetchone()[0], 1)
