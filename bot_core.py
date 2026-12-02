@@ -11,11 +11,13 @@ from analisis_jugador import historial
 from analisis_rival import reporte_rival
 from analisis_cruce import informe as informe_cruce
 from picks_consulta import responder_picks
+from calidad_estadisticas import reporte_calidad
 
 AYUDA = """<b>Estadísticas de fútbol</b>
 
 <b>Selección automática</b>
 <code>/picks</code> — candidatos del próximo calendario con filtros de calidad.
+<code>/calidad</code> — cobertura verificable de las estadísticas.
 La consistencia histórica NO es una probabilidad calibrada.
 
 <b>Rankings</b>
@@ -209,6 +211,9 @@ def responder(db, chat_id, texto, info_base=""):
         return ("Todavía no hay base de datos cargada.\n"
                 "Corré el workflow <b>ingesta</b> en GitHub y probá de nuevo "
                 "en unos minutos.")
+
+    if cmd == "calidad":
+        return reporte_calidad(db)
 
     if cmd in ("picks", "pronosticos"):
         return responder_picks()
