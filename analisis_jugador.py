@@ -32,14 +32,14 @@ def historial(db, metrica, nombre, cantidad=10, linea=None):
         "<b>{}</b> — {}".format(nombre_jugador, html.escape(titulo)),
         "<i>Últimos {} partidos con dato verificado (solicitados: {})</i>".format(
             len(filas), cantidad),
-        "<pre>Fecha       Rival          min  val",
     ]
     for f in filas:
         rival = f["visitante"] if f["equipo"] == f["local"] else f["local"]
-        rival = (rival or "?")[:13]
-        lineas.append("{:<10} {:<13} {:>3} {:>4}".format(
-            f["fecha"], rival, f["minutos"], f["valor"]))
-    lineas.append("</pre>")
+        linea_partido = ("• <b>{}</b> vs. {}: <b>{}</b> ({} min)").format(
+            html.escape(f["fecha"]), html.escape(rival or "?"),
+            f["valor"], f["minutos"])
+        lineas.append(linea_partido)
+    lineas.append("")
     lineas.append("Media: <b>{:.2f}</b> por partido · <b>{:.2f}</b> por 90'".format(
         promedio, por_90))
     if linea is None:
