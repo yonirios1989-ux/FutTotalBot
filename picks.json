@@ -1,0 +1,13 @@
+{
+  "fecha_utc": "2026-12-02",
+  "ventana_dias": 3,
+  "partidos_proximos": 14,
+  "candidatos": [],
+  "auditoria": {
+    "evaluados": 595,
+    "descartes": {
+      "muestra_jugador": 595
+    }
+  },
+  "aviso": "Ranking de consistencia descriptiva, NO probabilidad estimada ni recomendación de rentabilidad. Sin cuotas verificadas, alineaciones confirmadas o validación retrospectiva."
+}
