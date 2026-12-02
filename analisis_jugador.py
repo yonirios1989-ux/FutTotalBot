@@ -20,7 +20,7 @@ def historial(db, metrica, nombre, cantidad=10, linea=None):
     titulo = METRICAS[metrica][1]
     nombre_jugador = html.escape(jugador["nombre"] or nombre)
     if not filas:
-        return ("<b>{}</b> — {}\\nSin partidos con esta métrica verificada. "
+        return ("<b>{}</b> — {}\nSin partidos con esta métrica verificada. "
                 "La base histórica se está ampliando; los valores ausentes "
                 "no se contabilizan como cero.").format(nombre_jugador, titulo)
     valores = [f["valor"] for f in filas]
@@ -62,4 +62,4 @@ def historial(db, metrica, nombre, cantidad=10, linea=None):
     else:
         lineas.append("<i>Frecuencia observada, no garantía ni probabilidad "
                       "predictiva.</i>")
-    return "\\n".join(lineas)
+    return "\n".join(lineas)
