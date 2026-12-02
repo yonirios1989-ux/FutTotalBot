@@ -12,8 +12,8 @@ on:
         description: "Ventana de partidos finalizados"
         type: choice
         required: true
-        default: "7"
-        options: ["3", "7", "14"]
+        default: "30"
+        options: ["3", "7", "14", "30", "60", "90"]
       liga:
         description: "Liga para la prueba"
         type: choice
@@ -60,9 +60,18 @@ jobs:
         env:
           DIAS: ${{ inputs.dias }}
           LIGA: ${{ inputs.liga }}
-          REINICIAR: ${{ github.event_name == 'push' && 'true' || inputs.reiniciar_pitch }}
+          REINICIAR: ${{ inputs.reiniciar_pitch }}
         run: |
-          args=(--dias "${DIAS:-7}" --liga "${LIGA:-todas}" --max-partidos 12)
+          if [ "${{ github.event_name }}" = "push" ]; then
+            DIAS=60
+            MAX_PARTIDOS=110
+          elif [ "${{ github.event_name }}" = "schedule" ]; then
+            DIAS=14
+            MAX_PARTIDOS=40
+          else
+            MAX_PARTIDOS=120
+          fi
+          args=(--dias "${DIAS:-30}" --liga "${LIGA:-todas}" --max-partidos "$MAX_PARTIDOS")
           if [ "${REINICIAR:-false}" = "true" ]; then args+=(--reiniciar-pitch); fi
           python pitch_ingesta.py "${args[@]}"
       - name: Validar SQLite

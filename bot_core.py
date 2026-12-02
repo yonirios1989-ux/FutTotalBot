@@ -7,6 +7,7 @@ No sabe nada de webhooks ni de polling, asi sirve para las dos cosas.
 import re
 import config
 from futbol_db import METRICAS
+from analisis_jugador import historial
 
 AYUDA = """<b>Estadísticas de fútbol</b>
 
@@ -26,7 +27,14 @@ Ejemplos:
 <b>Consultas</b>
 <code>/jugador Messi</code>
 <code>/equipo River</code>
-/estado — qué hay cargado"""
+/estado — qué hay cargado
+
+<b>Historial y líneas</b>
+<code>/historial remates Ángel Correa 10</code>
+<code>/historial atajadas Bernd Leno 5</code>
+<code>/linea remates 3 Ángel Correa 10</code>
+<code>/linea faltas 2 Jack Grealish 5</code>
+Son frecuencias observadas, no predicciones."""
 
 
 def esc(t):
@@ -184,6 +192,27 @@ def responder(db, chat_id, texto, info_base=""):
         return ("Todavía no hay base de datos cargada.\n"
                 "Corré el workflow <b>ingesta</b> en GitHub y probá de nuevo "
                 "en unos minutos.")
+
+    if cmd in ("historial", "linea"):
+        # /historial remates Ángel Correa 10
+        # /linea remates 3 Ángel Correa 10
+        if not args:
+            return ("Usá <code>/historial remates Ángel Correa 10</code> "
+                    "o <code>/linea remates 3 Ángel Correa 10</code>")
+        metrica = args[0].lower()
+        restantes = args[1:]
+        umbral = None
+        if cmd == "linea":
+            if not restantes or not restantes[0].isdigit():
+                return "Indicá un número para la línea. Ejemplo: /linea remates 3 Ángel Correa 10"
+            umbral = int(restantes.pop(0))
+        cantidad = 10
+        if restantes and restantes[-1] in ("5", "10"):
+            cantidad = int(restantes.pop())
+        nombre = " ".join(restantes).strip()
+        if not nombre:
+            return "Falta el nombre del jugador."
+        return historial(db, metrica, nombre, cantidad, umbral)
 
     if cmd in METRICAS:
         return _ranking(db, cmd, args)
