@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>FutTotalBot · Scout Analyzer</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,sans-serif;background:#0d1114;color:#f4f6f5}*{box-sizing:border-box}
+body{max-width:880px;margin:auto;padding:20px 14px 80px}h1{font-size:25px;margin:0}h2{font-size:18px;margin:24px 0 10px}
+small,.muted{color:#a6b6b4}.panel,.pick{background:#171e21;border:1px solid #344043;border-radius:16px;padding:16px;margin:12px 0}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.three{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+label{font-size:12px;color:#acbcba;display:block;margin:10px 0 5px}input,select,textarea{font:inherit;color:white;background:#0c1214;border:1px solid #435052;border-radius:9px;padding:10px;width:100%;min-width:0}button{font:inherit;background:#bbfa26;border:0;border-radius:10px;padding:10px 13px;font-weight:700;color:#182100;cursor:pointer}button.secondary{background:#313d3f;color:white}button.danger{background:#542f35;color:#ffe1e1}
+.actions{display:flex;gap:8px;flex-wrap:wrap}.actions button{font-size:12px;padding:8px}.metric{background:#0e1517;padding:11px;border-radius:10px}.metric b{display:block;font-size:22px}.metric small{font-size:11px}
+.warn{color:#ffbd99}.ok{color:#cafa72}.divider{border-top:1px solid #354346;margin:14px 0}.pill{border-radius:99px;padding:5px 9px;background:#2d383b;font-size:12px}
+a{color:#bcff30}@media(max-width:430px){.three{grid-template-columns:1fr 1fr}.two{grid-template-columns:1fr}}
+</style></head><body>
+<h1>⚽ FutTotalBot <span style="color:#bbfa26">+ Scout Analyzer</span></h1>
+<p class="muted">Análisis de apuestas y registro estadístico · edición unificada de prueba</p>
+<div class="panel"><div class="row"><div><b>Panel de pronósticos</b><div class="muted">Datos guardados solo en este dispositivo.</div></div>
+<div class="actions"><button class="secondary" id="export">Exportar CSV</button><button class="secondary" id="backup">Respaldo JSON</button><button class="secondary" id="restore">Importar JSON</button></div></div>
+<div class="three" style="margin-top:12px"><div class="metric"><b id="total">0</b><small>Pronósticos</small></div><div class="metric"><b id="resolved">0</b><small>Resueltos</small></div><div class="metric"><b id="roi">—</b><small>ROI apuestas reales</small></div></div>
+<p class="muted" style="font-size:12px">Las capturas de Scout Picks se utilizan de forma manual; este prototipo no accede a tu cuenta ni realiza apuestas.</p></div>
+<h2>Agregar pick de Scout Picks o Bet365</h2>
+<form id="form" class="panel">
+<div class="two"><div><label>Partido</label><input name="match" required placeholder="Barcelona vs Atlético"></div><div><label>Jugador o equipo</label><input name="subject" required placeholder="Atlético de Madrid"></div></div>
+<div class="two"><div><label>Mercado</label><select name="market"><option>Remates totales</option><option>Remates al arco</option><option>Atajadas</option><option>Córners</option><option>Goles</option><option>Ganador / doble oportunidad</option><option>Tarjetas</option><option>Faltas</option><option>Otro</option></select></div><div><label>Selección/línea</label><input name="line" required placeholder="Más de 0,5"></div></div>
+<div class="three"><div><label>Cuota Bet365</label><input name="odds" type="number" step="0.01" min="1.01" required placeholder="1.85"></div><div><label>EV publicado (%)</label><input name="ev" type="number" step="0.1" placeholder="29"></div><div><label>Fecha del partido</label><input name="date" type="date"></div></div>
+<div class="three"><div><label>Aciertos</label><input name="hits" type="number" min="0" placeholder="8"></div><div><label>Partidos muestra</label><input name="sample" type="number" min="1" placeholder="10"></div><div><label>Titularidad</label><select name="starter"><option>Sin confirmar</option><option>Probable</option><option>Confirmada</option><option>No titular</option><option>No aplica</option></select></div></div>
+<div class="two"><div><label>Tipo de registro</label><select name="kind"><option>Pronóstico</option><option>Apuesta real</option></select></div><div><label>Resultado</label><select name="result"><option>Pendiente</option><option>Ganada</option><option>Perdida</option><option>Nula</option></select></div></div>
+<div class="two"><div><label>Importe (apuestas reales)</label><input name="stake" type="number" min="0" step="0.01" placeholder="0"></div><div><label>Enlace de fuente</label><input name="source" type="url" placeholder="https://scoutpicks.app/s/..."></div></div>
+<label>Notas de contexto (rival, minutos, bajas)</label><textarea name="notes" rows="2"></textarea>
+<div class="actions" style="margin-top:15px"><button type="submit">Guardar pick</button><button type="button" class="secondary" id="example">Cargar ejemplo</button></div>
+</form>
+<h2>Pronósticos registrados</h2><div id="list"></div>
+<p class="panel muted" style="font-size:12px">La probabilidad implícita es 1/cuota. Las frecuencias históricas no son probabilidades futuras y el EV publicado no es una ganancia demostrada. Nunca compartas tokens ni credenciales. Exportá respaldos con regularidad.</p>
+<input id="importfile" type="file" accept=".json,application/json" style="display:none">
+<script>
+(function(){
+"use strict";
+const KEY="futtotal_scout_v1",OLD="scout_analyzer_v1";
+let picks=[];try{picks=JSON.parse(localStorage.getItem(KEY)||"null")||JSON.parse(localStorage.getItem(OLD)||"[]")}catch(e){picks=[]}
+if(!Array.isArray(picks))picks=[];
+const el=id=>document.getElementById(id);
+const safe=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt=n=>Number(n).toLocaleString("es-AR",{maximumFractionDigits:2});
+const uid=()=>String(Date.now())+Math.random().toString(36).slice(2);
+function save(){localStorage.setItem(KEY,JSON.stringify(picks));render()}
+function exportText(text,name,type){const url=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+function render(){
+const real=picks.filter(x=>x.kind==="Apuesta real"&&x.result!=="Pendiente"&&Number(x.stake)>0);
+const risk=real.reduce((v,x)=>v+Number(x.stake),0),returned=real.reduce((v,x)=>v+(x.result==="Ganada"?Number(x.stake)*Number(x.odds):x.result==="Nula"?Number(x.stake):0),0);
+el("total").textContent=picks.length;el("resolved").textContent=picks.filter(x=>x.result!=="Pendiente").length;
+el("roi").textContent=risk?fmt((returned-risk)*100/risk)+"%":"—";
+const list=el("list");list.textContent="";
+if(!picks.length){list.innerHTML='<div class="panel muted">Sin registros todavía. Guardá tu primer pick.</div>';return}
+for(const p of picks){
+const odds=Number(p.odds)||1,den=Number(p.sample),hits=Number(p.hits),rate=p.sample!==""&&p.hits!==""&&den>0?hits/den:null;
+const flags=[];if(p.starter==="No titular")flags.push("No titular");if(p.starter==="Sin confirmar")flags.push("Titularidad pendiente");if(rate!==null&&den<10)flags.push("Muestra pequeña");if(rate!==null&&rate<1/odds)flags.push("Frecuencia inferior al equilibrio");
+const node=document.createElement("article");node.className="pick";
+node.innerHTML='<div class="row"><b>'+safe(p.subject)+'</b><span class="pill">'+safe(p.result)+'</span></div>'+
+'<p class="muted">'+safe(p.match)+' · '+safe(p.market)+' · '+safe(p.date||"sin fecha")+'</p><b>'+safe(p.line)+'</b>'+
+'<div class="three" style="margin-top:12px"><div class="metric"><b>'+fmt(odds)+'</b><small>Cuota</small></div><div class="metric"><b>'+fmt(100/odds)+'%</b><small>Equilibrio</small></div><div class="metric"><b>'+(rate===null?"—":fmt(100*rate)+"%")+'</b><small>Histórico '+safe(p.hits||"—")+'/'+safe(p.sample||"—")+'</small></div></div>'+
+'<p class="muted">EV declarado: '+safe(p.ev||"No informado")+'% · '+safe(p.starter)+' · '+safe(p.kind)+'</p>'+
+(flags.length?'<p class="warn">⚠ '+flags.map(safe).join(" · ")+'</p>':"")+
+(p.notes?'<p class="muted">'+safe(p.notes)+'</p>':"")+
+(p.source?'<p><a href="'+safe(p.source)+'" target="_blank" rel="noopener noreferrer">Ver fuente</a></p>':"")+
+'<div class="actions"><button class="secondary" data-id="'+safe(p.id)+'" data-res="Ganada">Ganada</button><button class="secondary" data-id="'+safe(p.id)+'" data-res="Perdida">Perdida</button><button class="secondary" data-id="'+safe(p.id)+'" data-res="Nula">Nula</button><button class="danger" data-id="'+safe(p.id)+'" data-del="1">Eliminar</button></div>';
+list.appendChild(node)}
+list.querySelectorAll("[data-res]").forEach(b=>b.onclick=()=>{const p=picks.find(x=>x.id===b.dataset.id);if(p){p.result=b.dataset.res;save()}});
+list.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{if(confirm("¿Eliminar este registro?")){picks=picks.filter(x=>x.id!==b.dataset.id);save()}})
+}
+el("form").onsubmit=e=>{e.preventDefault();const p=Object.fromEntries(new FormData(e.target).entries());if(p.sample&&p.hits&&Number(p.hits)>Number(p.sample)){alert("Aciertos supera la muestra");return}if(p.kind==="Apuesta real"&&p.result!=="Pendiente"&&!(Number(p.stake)>0)){alert("Para calcular ROI necesitás importe");return}p.id=uid();picks.unshift(p);save();e.target.reset()};
+el("example").onclick=()=>{picks.unshift({id:uid(),match:"Bournemouth vs Brighton",subject:"Pascal Groß",market:"Faltas",line:"Más de 0,5 faltas cometidas",odds:"1.40",ev:"29",hits:"11",sample:"12",starter:"Probable",kind:"Pronóstico",result:"Pendiente",date:"",stake:"",source:"",notes:"Scout Picks: 6/10 de visitante. Suele salir cerca del minuto 70."});save()};
+el("export").onclick=()=>{const cols=["date","match","subject","market","line","odds","ev","hits","sample","starter","kind","stake","result","source","notes"];const q=s=>'"'+String(s??"").replace(/"/g,'""')+'"';exportText("\ufeff"+[cols.join(";"),...picks.map(p=>cols.map(c=>q(p[c])).join(";"))].join("\r\n"),"futtotal_picks.csv","text/csv;charset=utf-8")};
+el("backup").onclick=()=>exportText(JSON.stringify(picks,null,2),"futtotal_respaldo.json","application/json");
+el("restore").onclick=()=>el("importfile").click();
+el("importfile").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const data=JSON.parse(await f.text());if(!Array.isArray(data))throw Error("Se esperaba una lista");if(!confirm("¿Importar "+data.length+" registros? Se reemplazan los actuales."))return;picks=data.filter(x=>x&&typeof x==="object"&&typeof x.match==="string").map(x=>({...x,id:x.id||uid()}));save()}catch(err){alert("No se pudo importar: "+err.message)}e.target.value=""};
+render();
+})();
+</script></body></html>

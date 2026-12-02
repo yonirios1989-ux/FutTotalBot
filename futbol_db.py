@@ -1,0 +1,254 @@
+# -*- coding: utf-8 -*-
+"""
+Capa de base de datos. SQLite, sin dependencias externas.
+Guarda partidos, estadisticas por jugador y el consumo de cuota.
+"""
+
+import sqlite3
+import datetime
+
+ESQUEMA = """
+CREATE TABLE IF NOT EXISTS partidos (
+    fixture_id       INTEGER PRIMARY KEY,
+    liga_id          INTEGER NOT NULL,
+    temporada        INTEGER,
+    fecha            TEXT,
+    local            TEXT,
+    visitante        TEXT,
+    goles_local      INTEGER,
+    goles_visitante  INTEGER,
+    estado           TEXT,
+    procesado        INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS ix_partidos_pendientes
+    ON partidos (procesado, liga_id);
+
+CREATE TABLE IF NOT EXISTS stats_jugador (
+    fixture_id        INTEGER NOT NULL,
+    jugador_id        INTEGER NOT NULL,
+    jugador           TEXT,
+    equipo_id         INTEGER,
+    equipo            TEXT,
+    posicion          TEXT,
+    minutos           INTEGER NOT NULL DEFAULT 0,
+    remates           INTEGER NOT NULL DEFAULT 0,
+    remates_arco      INTEGER NOT NULL DEFAULT 0,
+    atajadas          INTEGER NOT NULL DEFAULT 0,
+    goles_recibidos   INTEGER NOT NULL DEFAULT 0,
+    faltas_recibidas  INTEGER NOT NULL DEFAULT 0,
+    faltas_cometidas  INTEGER NOT NULL DEFAULT 0,
+    goles             INTEGER NOT NULL DEFAULT 0,
+    asistencias       INTEGER NOT NULL DEFAULT 0,
+    rating            REAL,
+    PRIMARY KEY (fixture_id, jugador_id)
+);
+
+CREATE INDEX IF NOT EXISTS ix_stats_jugador ON stats_jugador (jugador_id);
+CREATE INDEX IF NOT EXISTS ix_stats_equipo  ON stats_jugador (equipo_id);
+
+CREATE TABLE IF NOT EXISTS cuota (
+    dia     TEXT PRIMARY KEY,
+    usados  INTEGER NOT NULL DEFAULT 0
+);
+"""
+
+# Metricas disponibles para rankear.
+# clave -> (columna sql, titulo para mostrar)
+METRICAS = {
+    "remates":  ("remates",          "Remates"),
+    "arco":     ("remates_arco",     "Remates al arco"),
+    "atajadas": ("atajadas",         "Atajadas"),
+    "faltas":   ("faltas_recibidas", "Faltas recibidas"),
+    "cometidas":("faltas_cometidas", "Faltas cometidas"),
+    "goles":    ("goles",            "Goles"),
+}
+
+
+def _hoy():
+    return datetime.date.today().isoformat()
+
+
+class DB:
+    def __init__(self, path):
+        self.con = sqlite3.connect(path, timeout=30)
+        self.con.row_factory = sqlite3.Row
+        self.con.execute("PRAGMA journal_mode=WAL")
+        self.con.executescript(ESQUEMA)
+        self.con.commit()
+
+    def cerrar(self):
+        # deja el WAL adentro del archivo, asi el .db que se commitea
+        # a git ya trae todo y no depende de los archivos -wal / -shm
+        try:
+            self.con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except Exception:
+            pass
+        self.con.close()
+
+    # ---------------- cuota ----------------
+
+    def usados_hoy(self):
+        fila = self.con.execute(
+            "SELECT usados FROM cuota WHERE dia = ?", (_hoy(),)
+        ).fetchone()
+        return fila["usados"] if fila else 0
+
+    def sumar_request(self, n=1):
+        self.con.execute(
+            "INSERT INTO cuota (dia, usados) VALUES (?, ?) "
+            "ON CONFLICT(dia) DO UPDATE SET usados = usados + ?",
+            (_hoy(), n, n),
+        )
+        self.con.commit()
+
+    # ---------------- partidos ----------------
+
+    def guardar_partido(self, p):
+        """p: dict con las claves del esquema. No pisa 'procesado'."""
+        self.con.execute(
+            """INSERT INTO partidos
+               (fixture_id, liga_id, temporada, fecha, local, visitante,
+                goles_local, goles_visitante, estado)
+               VALUES (?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(fixture_id) DO UPDATE SET
+                 goles_local     = excluded.goles_local,
+                 goles_visitante = excluded.goles_visitante,
+                 estado          = excluded.estado""",
+            (p["fixture_id"], p["liga_id"], p["temporada"], p["fecha"],
+             p["local"], p["visitante"], p["goles_local"],
+             p["goles_visitante"], p["estado"]),
+        )
+        self.con.commit()
+
+    def pendientes(self, liga_id=None, limite=None):
+        sql = "SELECT * FROM partidos WHERE procesado = 0"
+        args = []
+        if liga_id:
+            sql += " AND liga_id = ?"
+            args.append(liga_id)
+        sql += " ORDER BY fecha DESC"
+        if limite:
+            sql += " LIMIT ?"
+            args.append(limite)
+        return self.con.execute(sql, args).fetchall()
+
+    def marcar_procesado(self, fixture_id):
+        self.con.execute(
+            "UPDATE partidos SET procesado = 1 WHERE fixture_id = ?",
+            (fixture_id,),
+        )
+        self.con.commit()
+
+    # ---------------- stats ----------------
+
+    def guardar_stats(self, filas):
+        self.con.executemany(
+            """INSERT INTO stats_jugador
+               (fixture_id, jugador_id, jugador, equipo_id, equipo, posicion,
+                minutos, remates, remates_arco, atajadas, goles_recibidos,
+                faltas_recibidas, faltas_cometidas, goles, asistencias, rating)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(fixture_id, jugador_id) DO UPDATE SET
+                 minutos          = excluded.minutos,
+                 remates          = excluded.remates,
+                 remates_arco     = excluded.remates_arco,
+                 atajadas         = excluded.atajadas,
+                 goles_recibidos  = excluded.goles_recibidos,
+                 faltas_recibidas = excluded.faltas_recibidas,
+                 faltas_cometidas = excluded.faltas_cometidas,
+                 goles            = excluded.goles,
+                 asistencias      = excluded.asistencias,
+                 rating           = excluded.rating""",
+            filas,
+        )
+        self.con.commit()
+
+    # ---------------- consultas ----------------
+
+    def ranking(self, metrica, liga_id=None, limite=10,
+                minutos_minimos=270, por_90=False):
+        """Devuelve el top de jugadores para una metrica."""
+        col, titulo = METRICAS[metrica]
+        orden = ("SUM(s.{0}) * 90.0 / NULLIF(SUM(s.minutos), 0)".format(col)
+                 if por_90 else "SUM(s.{0})".format(col))
+
+        sql = """
+            SELECT s.jugador                AS jugador,
+                   s.equipo                 AS equipo,
+                   COUNT(DISTINCT s.fixture_id) AS pj,
+                   SUM(s.minutos)           AS minutos,
+                   SUM(s.{col})             AS total,
+                   SUM(s.{col}) * 90.0 / NULLIF(SUM(s.minutos), 0) AS p90
+            FROM stats_jugador s
+            JOIN partidos p ON p.fixture_id = s.fixture_id
+            WHERE 1 = 1
+        """.format(col=col)
+        args = []
+        if liga_id:
+            sql += " AND p.liga_id = ?"
+            args.append(liga_id)
+        sql += """
+            GROUP BY s.jugador_id
+            HAVING SUM(s.minutos) >= ? AND SUM(s.{col}) > 0
+            ORDER BY {orden} DESC
+            LIMIT ?
+        """.format(col=col, orden=orden)
+        args.extend([minutos_minimos, limite])
+        return titulo, self.con.execute(sql, args).fetchall()
+
+    def buscar_jugador(self, texto, limite=3):
+        return self.con.execute(
+            """SELECT s.jugador_id, s.jugador,
+                      MAX(s.equipo) AS equipo,
+                      COUNT(DISTINCT s.fixture_id) AS pj,
+                      SUM(s.minutos) AS minutos,
+                      SUM(s.remates) AS remates,
+                      SUM(s.remates_arco) AS remates_arco,
+                      SUM(s.atajadas) AS atajadas,
+                      SUM(s.faltas_recibidas) AS faltas_recibidas,
+                      SUM(s.faltas_cometidas) AS faltas_cometidas,
+                      SUM(s.goles) AS goles,
+                      AVG(s.rating) AS rating
+               FROM stats_jugador s
+               WHERE s.jugador LIKE ?
+               GROUP BY s.jugador_id
+               ORDER BY SUM(s.minutos) DESC
+               LIMIT ?""",
+            ("%" + texto + "%", limite),
+        ).fetchall()
+
+    def resumen_equipo(self, texto):
+        return self.con.execute(
+            """SELECT MAX(s.equipo) AS equipo,
+                      COUNT(DISTINCT s.fixture_id) AS pj,
+                      SUM(s.remates) AS remates,
+                      SUM(s.remates_arco) AS remates_arco,
+                      SUM(s.atajadas) AS atajadas,
+                      SUM(s.faltas_recibidas) AS faltas_recibidas,
+                      SUM(s.faltas_cometidas) AS faltas_cometidas
+               FROM stats_jugador s
+               WHERE s.equipo LIKE ?
+               GROUP BY s.equipo_id
+               ORDER BY pj DESC
+               LIMIT 1""",
+            ("%" + texto + "%",),
+        ).fetchone()
+
+    def estado(self):
+        fila = self.con.execute(
+            """SELECT COUNT(*) AS total,
+                      SUM(procesado) AS con_stats,
+                      MAX(fecha) AS ultimo
+               FROM partidos"""
+        ).fetchone()
+        jugadores = self.con.execute(
+            "SELECT COUNT(DISTINCT jugador_id) AS n FROM stats_jugador"
+        ).fetchone()["n"]
+        return {
+            "partidos": fila["total"] or 0,
+            "con_stats": fila["con_stats"] or 0,
+            "ultimo": fila["ultimo"],
+            "jugadores": jugadores or 0,
+            "usados_hoy": self.usados_hoy(),
+        }
