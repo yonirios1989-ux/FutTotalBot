@@ -170,7 +170,7 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 self._responder(503, "Panel no disponible")
         elif ruta == "/":
-            self._responder(200, "FutTotalBot operativo. Panel: /scout")
+            self._responder(200, "FutTotalBot en linea. Panel: /scout. Telegram sujeto a configuracion.")
         elif ruta == "/refrescar":
             if not config.CLAVE_CRON or params.get("clave", [""])[0] != config.CLAVE_CRON:
                 self._responder(403, "clave incorrecta")
@@ -201,6 +201,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def registrar_webhook():
+    if not config.TELEGRAM_TOKEN or not config.CLAVE_CRON:
+        return {"ok": False, "motivo": "faltan credenciales de Telegram o clave de webhook"}
     if not config.PUBLIC_URL:
         print("Sin PUBLIC_URL: no registro webhook.")
         return {"ok": False, "motivo": "falta PUBLIC_URL"}
@@ -212,11 +214,13 @@ def registrar_webhook():
 
 
 def main_webhook():
-    if not config.TELEGRAM_TOKEN:
-        print("Falta la variable TELEGRAM_TOKEN")
-        return 1
-    threading.Thread(target=bajar_base, daemon=True).start()
-    registrar_webhook()
+    # Panel en modo independiente: permite probar la web sin secretos.
+    if config.DB_URL or os.path.exists(config.DB_PATH):
+        threading.Thread(target=bajar_base, daemon=True).start()
+    if config.TELEGRAM_TOKEN and config.CLAVE_CRON and config.PUBLIC_URL:
+        registrar_webhook()
+    else:
+        print("Modo panel: webhook de Telegram sin configurar")
     srv = ThreadingHTTPServer(("0.0.0.0", config.PORT), Handler)
     print("Escuchando en el puerto {}".format(config.PORT))
     srv.serve_forever()
