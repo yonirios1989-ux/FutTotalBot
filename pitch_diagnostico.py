@@ -33,6 +33,8 @@ def main():
     print("Ligas disponibles:", len(catalogo))
     candidatas = [x for x in catalogo if "premier league" in x.get("name","").lower()]
     print("Ligas llamadas Premier League:", len(candidatas))
+    for x in candidatas[:5]:
+        print("Catalogo Premier:", {k: x.get(k) for k in ("id", "name", "country", "country_name", "country_code")})
     hoy = datetime.datetime.now(datetime.timezone.utc).date()
     partido = None
     for delta in range(7):
@@ -41,6 +43,9 @@ def main():
         partidos = datos.get("matches", []) if isinstance(datos, dict) else []
         finalizados = [m for m in partidos if m.get("id") and m.get("status") == "finished"]
         print(fecha, "partidos:", len(partidos), "finalizados:", len(finalizados))
+        for m in finalizados[:8]:
+            liga = m.get("league")
+            print("Partido liga:", liga, "claves de partido:", sorted(m))
         if finalizados:
             partido = finalizados[0]
             break
