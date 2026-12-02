@@ -14,6 +14,12 @@ on:
         required: true
         default: "30"
         options: ["3", "7", "14", "30", "60", "90"]
+      offset_dias:
+        description: "Comenzar N días antes de hoy (0=reciente, 20=anterior)"
+        type: choice
+        required: true
+        default: "0"
+        options: ["0", "14", "20", "45", "90"]
       liga:
         description: "Liga para la prueba"
         type: choice
@@ -59,19 +65,22 @@ jobs:
         shell: bash
         env:
           DIAS: ${{ inputs.dias }}
+          OFFSET: ${{ inputs.offset_dias }}
           LIGA: ${{ inputs.liga }}
           REINICIAR: ${{ inputs.reiniciar_pitch }}
         run: |
           if [ "${{ github.event_name }}" = "push" ]; then
-            DIAS=60
+            DIAS=90
+            OFFSET=20
             MAX_PARTIDOS=110
           elif [ "${{ github.event_name }}" = "schedule" ]; then
             DIAS=14
+            OFFSET=0
             MAX_PARTIDOS=40
           else
             MAX_PARTIDOS=120
           fi
-          args=(--dias "${DIAS:-30}" --liga "${LIGA:-todas}" --max-partidos "$MAX_PARTIDOS")
+          args=(--dias "${DIAS:-30}" --offset-dias "${OFFSET:-0}" --liga "${LIGA:-todas}" --max-partidos "$MAX_PARTIDOS")
           if [ "${REINICIAR:-false}" = "true" ]; then args+=(--reiniciar-pitch); fi
           python pitch_ingesta.py "${args[@]}"
       - name: Validar SQLite
