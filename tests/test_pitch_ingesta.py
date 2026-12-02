@@ -4,18 +4,26 @@ import unittest
 from pathlib import Path
 
 from futbol_db import DB
-from pitch_ingesta import id_local, numero, metricas_grupos, normalizar_jugadores, ejecutar
+from pitch_ingesta import id_local, numero, metricas_grupos, normalizar_jugadores, ejecutar, catalogar_ligas
 
 
 class PitchIngestaTests(unittest.TestCase):
     def test_no_confundir_ligas_de_distintos_paises(self):
         from pitch_ingesta import liga_local
-        self.assertEqual(liga_local({"league": {"name": "Premier League", "country": "England"}}), 39)
-        self.assertIsNone(liga_local({"league": {"name": "Premier League", "country": "Russia"}}))
-        self.assertIsNone(liga_local({"league": {"name": "Serie A", "country": "Brazil"}}))
-        self.assertIsNone(liga_local({"league": {"name": "Liga Profesional", "country": "Ecuador"}}))
-        self.assertIsNone(liga_local({"league": {"name": "Premier League"}}))
-        self.assertEqual(liga_local({"league": {"name": "La Liga", "country": "Spain"}}), 140)
+        entradas = [
+            {"id": "l_eng", "name": "Premier League", "country_code": "ENG"},
+            {"id": "l_rus", "name": "Premier League", "country_code": "RUS"},
+            {"id": "l_ita", "name": "Serie A", "country_code": "ITA"},
+            {"id": "l_bra", "name": "Serie A", "country_code": "BRA"},
+            {"id": "l_spa", "name": "La Liga", "country_code": "ESP"},
+        ]
+        ids = catalogar_ligas(entradas)
+        self.assertEqual(liga_local({"league": {"id": "l_eng"}}, ids), 39)
+        self.assertEqual(liga_local({"league": {"id": "l_ita"}}, ids), 135)
+        self.assertEqual(liga_local({"league": {"id": "l_spa"}}, ids), 140)
+        self.assertIsNone(liga_local({"league": {"id": "l_rus"}}, ids))
+        self.assertIsNone(liga_local({"league": {"id": "l_bra"}}, ids))
+        self.assertIsNone(liga_local({"league": {"name": "Premier League"}}, ids))
 
     def test_opaque_ids_stable_and_separate(self):
         self.assertEqual(id_local("m_demo", "m"), id_local("m_demo", "m"))
@@ -71,10 +79,12 @@ class PitchIngestaTests(unittest.TestCase):
     def test_mocked_ingesta_and_repeat(self):
         class FakeClient:
             def pedir(self, ruta):
+                if ruta == "/leagues":
+                    return {"leagues": [{"id": "l_eng", "name": "Premier League", "country_code": "ENG"}]}
                 if ruta.startswith("/date/"):
                     return {"matches": [{
                         "id": "m_one", "status": "finished",
-                        "league": {"name": "Premier League", "country": "England"},
+                        "league": {"id": "l_eng", "name": "Premier League"},
                         "home_team": {"id": "t_h", "name": "Club Ejemplo"},
                         "away_team": {"id": "t_a", "name": "Club Ensayo"},
                         "score_home": 1, "score_away": 2,
