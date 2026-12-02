@@ -8,6 +8,7 @@ import re
 import config
 from futbol_db import METRICAS
 from analisis_jugador import historial
+from analisis_rival import reporte_rival
 
 AYUDA = """<b>Estadísticas de fútbol</b>
 
@@ -35,7 +36,12 @@ Ejemplos:
 <code>/historial atajadas Bernd Leno 5</code>
 <code>/linea remates 3 Ángel Correa 10</code>
 <code>/linea faltas 2 Jack Grealish 5</code>
-Son frecuencias observadas, no predicciones."""
+Son frecuencias observadas, no predicciones.
+
+<b>Análisis de rivales</b>
+<code>/rival remates Instituto 5</code>
+<code>/rival faltas River Plate 10</code>
+Muestra lo registrado de adversarios y la cobertura de jugadores."""
 
 
 def esc(t):
@@ -193,6 +199,19 @@ def responder(db, chat_id, texto, info_base=""):
         return ("Todavía no hay base de datos cargada.\n"
                 "Corré el workflow <b>ingesta</b> en GitHub y probá de nuevo "
                 "en unos minutos.")
+
+    if cmd == "rival":
+        if not args:
+            return "Usá <code>/rival remates Instituto 5</code>"
+        metrica = args[0].lower()
+        restantes = args[1:]
+        cantidad = 5
+        if restantes and restantes[-1] in ("5", "10"):
+            cantidad = int(restantes.pop())
+        equipo = " ".join(restantes).strip()
+        if not equipo:
+            return "Falta el nombre del equipo. Ejemplo: /rival remates Instituto 5"
+        return reporte_rival(db, metrica, equipo, cantidad)
 
     if cmd in ("historial", "linea"):
         # /historial remates Ángel Correa 10
