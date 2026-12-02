@@ -75,8 +75,8 @@ class PitchIngestaTests(unittest.TestCase):
                     return {"matches": [{
                         "id": "m_one", "status": "finished",
                         "league": {"name": "Premier League", "country": "England"},
-                        "home_team": {"id": "t_h", "name": "Home"},
-                        "away_team": {"id": "t_a", "name": "Away"},
+                        "home_team": {"id": "t_h", "name": "Club Ejemplo"},
+                        "away_team": {"id": "t_a", "name": "Club Ensayo"},
                         "score_home": 1, "score_away": 2,
                     }]}
                 if ruta.endswith("/players"):
