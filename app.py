@@ -29,7 +29,7 @@ import bot_core
 from futbol_db import DB
 
 TG = "https://api.telegram.org/bot{}/{}"
-HORAS_CACHE = 6
+SEGUNDOS_CACHE = 120
 
 _db_lock = threading.Lock()
 _bajada_en = 0.0
@@ -73,7 +73,7 @@ def bajar_base(forzar=False):
     global _bajada_en, _info_base
     with _db_lock:
         existe = os.path.exists(config.DB_PATH)
-        fresca = (time.time() - _bajada_en) < HORAS_CACHE * 3600
+        fresca = (time.time() - _bajada_en) < SEGUNDOS_CACHE
         if existe and fresca and not forzar:
             return True
 
@@ -107,7 +107,7 @@ def bajar_base(forzar=False):
             os.replace(temp_path, config.DB_PATH)
             temp_path = None
             _bajada_en = time.time()
-            _info_base = "\n<i>base actualizada recién ({} KB)</i>".format(
+            _info_base = "\n<i>última sincronización completada ({} KB)</i>".format(
                 len(contenido) // 1024)
             print("Base bajada y validada: {} KB".format(len(contenido) // 1024))
         except Exception as error:
@@ -138,6 +138,12 @@ def procesar(update):
     texto = msg.get("text") or ""
     db = None
     try:
+        comando = texto.strip().split()[0].lower().split("@")[0] if texto.strip() else ""
+        if (comando == "/actualizar" and
+                (not config.CHATS_PERMITIDOS or chat_id in config.CHATS_PERMITIDOS)):
+            # Forzar solo cuando no se descargó en el último minuto.
+            # El bloqueo de bajar_base evita descargas concurrentes.
+            bajar_base(forzar=(time.time() - _bajada_en >= 60))
         db = obtener_db()
         respuesta = bot_core.responder(db, chat_id, texto, _info_base)
     except Exception as e:
