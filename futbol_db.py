@@ -234,6 +234,9 @@ class DB:
         if equipo is None:
             return None, []
         columna = METRICAS[metrica][0]
+        # La cobertura de PitchAPI se guarda por nombre de columna SQL,
+        # no por el alias del comando /rival.
+        clave_cobertura = columna
         partidos = self.con.execute("""
             SELECT p.fixture_id, p.fecha, p.local, p.visitante
               FROM partidos p
@@ -254,7 +257,7 @@ class DB:
                     ON c.fixture_id=s.fixture_id AND c.jugador_id=s.jugador_id
                    AND c.metrica=?
                  WHERE s.fixture_id=? AND s.equipo_id<>? AND s.minutos>0
-            """.format(col=columna), (metrica, p["fixture_id"],
+            """.format(col=columna), (clave_cobertura, p["fixture_id"],
                                      equipo["equipo_id"])).fetchone()
             if not resultado or not resultado["cubiertos"]:
                 continue
