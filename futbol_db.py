@@ -215,6 +215,61 @@ class DB:
             (metrica, jugador["jugador_id"], limite)).fetchall()
         return jugador, filas
 
+    def rivales_concedidos(self, equipo_texto, metrica, limite=5):
+        """Estadísticas del equipo contrario en partidos del equipo solicitado.
+
+        El denominador de cobertura son los jugadores del rival con minutos;
+        no se consideran ceros los campos ausentes. La suma de estadísticas
+        cubiertas puede ser parcial si la API omitió datos individuales.
+        """
+        if metrica not in ("remates", "faltas", "cometidas"):
+            raise ValueError("Métrica de rival no admitida")
+        if limite not in (5, 10):
+            raise ValueError("Cantidad de partidos no admitida")
+        equipo = self.con.execute("""
+            SELECT equipo_id, MAX(equipo) AS nombre, COUNT(DISTINCT fixture_id) AS pj
+              FROM stats_jugador WHERE equipo LIKE ?
+             GROUP BY equipo_id ORDER BY pj DESC LIMIT 1
+        """, ("%" + equipo_texto + "%",)).fetchone()
+        if equipo is None:
+            return None, []
+        columna = METRICAS[metrica][0]
+        partidos = self.con.execute("""
+            SELECT p.fixture_id, p.fecha, p.local, p.visitante
+              FROM partidos p
+              JOIN stats_jugador local ON local.fixture_id=p.fixture_id
+             WHERE local.equipo_id=?
+             GROUP BY p.fixture_id
+             ORDER BY p.fecha DESC, p.fixture_id DESC
+        """, (equipo["equipo_id"],)).fetchall()
+        disponibles = []
+        for p in partidos:
+            resultado = self.con.execute("""
+                SELECT COUNT(*) AS participantes,
+                       SUM(CASE WHEN c.metrica IS NOT NULL THEN 1 ELSE 0 END) AS cubiertos,
+                       SUM(CASE WHEN c.metrica IS NOT NULL THEN s.{col}
+                                ELSE 0 END) AS valor
+                  FROM stats_jugador s
+                  LEFT JOIN cobertura_stats c
+                    ON c.fixture_id=s.fixture_id AND c.jugador_id=s.jugador_id
+                   AND c.metrica=?
+                 WHERE s.fixture_id=? AND s.equipo_id<>? AND s.minutos>0
+            """.format(col=columna), (metrica, p["fixture_id"],
+                                     equipo["equipo_id"])).fetchone()
+            if not resultado or not resultado["cubiertos"]:
+                continue
+            nombre = equipo["nombre"]
+            rival = p["visitante"] if p["local"] == nombre else p["local"]
+            disponibles.append({
+                "fecha": p["fecha"], "rival": rival,
+                "valor": resultado["valor"],
+                "cubiertos": resultado["cubiertos"],
+                "participantes": resultado["participantes"],
+            })
+            if len(disponibles) >= limite:
+                break
+        return equipo, disponibles
+
     # ---------------- consultas ----------------
 
     def ranking(self, metrica, liga_id=None, limite=10,
