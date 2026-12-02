@@ -17,6 +17,8 @@ import sys
 import json
 import time
 import threading
+import sqlite3
+import tempfile
 import urllib.parse
 import urllib.request
 import urllib.error
@@ -29,7 +31,6 @@ from futbol_db import DB
 TG = "https://api.telegram.org/bot{}/{}"
 HORAS_CACHE = 6
 
-_db = None
 _db_lock = threading.Lock()
 _bajada_en = 0.0
 _info_base = ""
@@ -63,55 +64,66 @@ def enviar(chat_id, texto):
 # ---------------------------------------------------------------
 
 def bajar_base(forzar=False):
-    """Trae futbol.db desde DB_URL si esta vieja o no existe."""
-    global _db, _bajada_en, _info_base
+    """Descarga la SQLite validada sin compartir conexiones entre threads.
 
+    Cada solicitud de Telegram abre su propia conexión. La descarga se escribe
+    en un temporal y se reemplaza de forma atómica para que ningún lector
+    encuentre un archivo incompleto.
+    """
+    global _bajada_en, _info_base
     with _db_lock:
+        existe = os.path.exists(config.DB_PATH)
         fresca = (time.time() - _bajada_en) < HORAS_CACHE * 3600
-        if _db is not None and fresca and not forzar:
-            return _db
+        if existe and fresca and not forzar:
+            return True
 
-        if config.DB_URL:
+        if not config.DB_URL:
+            return existe
+
+        temp_path = None
+        try:
+            req = urllib.request.Request(
+                config.DB_URL,
+                headers={"Cache-Control": "no-cache", "User-Agent": "futbolbot"})
+            if config.GITHUB_TOKEN:
+                req.add_header("Authorization", "Bearer " + config.GITHUB_TOKEN)
+                req.add_header("Accept", "application/vnd.github.raw")
+            with urllib.request.urlopen(req, timeout=60) as response:
+                contenido = response.read()
+            if not contenido.startswith(b"SQLite format 3\\x00"):
+                raise ValueError("La URL no devolvió un archivo SQLite válido")
+            carpeta = os.path.dirname(os.path.abspath(config.DB_PATH))
+            with tempfile.NamedTemporaryFile(dir=carpeta, suffix=".db", delete=False) as tmp:
+                temp_path = tmp.name
+                tmp.write(contenido)
+            con = sqlite3.connect(temp_path)
             try:
-                req = urllib.request.Request(
-                    config.DB_URL,
-                    headers={"Cache-Control": "no-cache",
-                             "User-Agent": "futbolbot"})
-                if config.GITHUB_TOKEN:
-                    req.add_header("Authorization",
-                                   "Bearer " + config.GITHUB_TOKEN)
-                    req.add_header("Accept", "application/vnd.github.raw")
-                with urllib.request.urlopen(req, timeout=60) as r:
-                    contenido = r.read()
-                with open(config.DB_PATH, "wb") as f:
-                    f.write(contenido)
-                _bajada_en = time.time()
-                _info_base = "\n<i>base actualizada recién ({} KB)</i>".format(
-                    len(contenido) // 1024)
-                print("Base bajada: {} KB".format(len(contenido) // 1024))
-            except Exception as e:
-                print("No pude bajar la base:", e)
-                _info_base = "\n<i>no pude actualizar la base: {}</i>".format(e)
-
-        if not os.path.exists(config.DB_PATH):
-            _db = None
-            return None
-
-        if _db is not None:
-            try:
-                _db.cerrar()
-            except Exception:
-                pass
-        _db = DB(config.DB_PATH)
-        return _db
+                if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                    raise ValueError("La base descargada no supera integrity_check")
+                if con.execute("SELECT COUNT(*) FROM stats_jugador").fetchone()[0] <= 0:
+                    raise ValueError("La base descargada no contiene jugadores")
+            finally:
+                con.close()
+            os.replace(temp_path, config.DB_PATH)
+            temp_path = None
+            _bajada_en = time.time()
+            _info_base = "\\n<i>base actualizada recién ({} KB)</i>".format(
+                len(contenido) // 1024)
+            print("Base bajada y validada: {} KB".format(len(contenido) // 1024))
+        except Exception as error:
+            print("No pude actualizar la base:", error)
+            _info_base = "\\n<i>no pude actualizar la base; se conserva la anterior si existe</i>"
+        finally:
+            if temp_path and os.path.exists(temp_path):
+                os.unlink(temp_path)
+        return os.path.exists(config.DB_PATH)
 
 
 def obtener_db():
-    try:
-        return bajar_base()
-    except Exception as e:
-        print("Error abriendo la base:", e)
+    """La conexión debe abrirse en el mismo hilo que la consulta."""
+    if not bajar_base():
         return None
+    return DB(config.DB_PATH)
 
 
 # ---------------------------------------------------------------
@@ -124,12 +136,16 @@ def procesar(update):
         return
     chat_id = msg["chat"]["id"]
     texto = msg.get("text") or ""
+    db = None
     try:
         db = obtener_db()
         respuesta = bot_core.responder(db, chat_id, texto, _info_base)
     except Exception as e:
-        print("Error procesando:", e)
+        print("Error procesando:", type(e).__name__, str(e)[:250])
         respuesta = "Se me complicó con eso. Probá /ayuda"
+    finally:
+        if db is not None:
+            db.cerrar()
     if respuesta:
         enviar(chat_id, respuesta)
 
@@ -176,7 +192,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._responder(403, "clave incorrecta")
                 return
             db = bajar_base(forzar=True)
-            self._responder(200, "base actualizada" if db else "sin base")
+            self._responder(200, "base disponible" if db else "sin base")
         elif ruta == "/webhook":
             if not config.CLAVE_CRON or params.get("clave", [""])[0] != config.CLAVE_CRON:
                 self._responder(403, "clave incorrecta")
