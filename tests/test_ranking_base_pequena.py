@@ -26,7 +26,7 @@ class RankingBasePequenaTests(unittest.TestCase):
                 db.marcar_procesado(-123)
                 with patch.object(config, "MINUTOS_MINIMOS", 45):
                     respuesta = bot_core.responder(db, 1, "/remates")
-                self.assertIn("Futbolista Prueba", respuesta)
+                self.assertIn("Futbolista Prue.", respuesta)
                 self.assertIn("3", respuesta)
                 self.assertIn("Muestra reducida", respuesta)
                 self.assertIn("PJ", respuesta)
