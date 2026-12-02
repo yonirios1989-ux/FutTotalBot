@@ -1,0 +1,172 @@
+# -*- coding: utf-8 -*-
+"""
+Logica del bot: recibe un texto, devuelve un texto.
+No sabe nada de webhooks ni de polling, asi sirve para las dos cosas.
+"""
+
+import re
+import config
+from futbol_db import METRICAS
+
+AYUDA = """<b>Estadísticas de fútbol</b>
+
+<b>Rankings</b>
+/remates · /arco · /atajadas · /faltas
+
+Se les puede agregar, en cualquier orden:
+· liga: <code>ar en es it de fr</code>
+· cantidad: un número
+· <code>p90</code> para ordenar cada 90 minutos
+
+Ejemplos:
+<code>/arco es 15</code> — top 15 de LaLiga
+<code>/atajadas ar</code> — arqueros argentinos
+<code>/faltas p90</code> — faltas recibidas cada 90'
+
+<b>Consultas</b>
+<code>/jugador Messi</code>
+<code>/equipo River</code>
+/estado — qué hay cargado"""
+
+
+def esc(t):
+    return (str(t).replace("&", "&amp;")
+                  .replace("<", "&lt;")
+                  .replace(">", "&gt;"))
+
+
+def cortar(t, n):
+    t = str(t)
+    return t if len(t) <= n else t[:n - 1] + "."
+
+
+def _opciones(args):
+    liga_id, limite, por_90 = None, config.TOP_DEFAULT, False
+    for a in args:
+        a = a.lower()
+        if a in ("p90", "90"):
+            por_90 = True
+        elif a.isdigit():
+            limite = max(3, min(25, int(a)))
+        else:
+            for lid, cfg in config.LIGAS.items():
+                if cfg["alias"] == a:
+                    liga_id = lid
+    return liga_id, limite, por_90
+
+
+def _ranking(db, metrica, args):
+    liga_id, limite, por_90 = _opciones(args)
+    titulo, filas = db.ranking(metrica, liga_id=liga_id, limite=limite,
+                               minutos_minimos=config.MINUTOS_MINIMOS,
+                               por_90=por_90)
+    donde = config.LIGAS[liga_id]["nombre"] if liga_id else "todas las ligas"
+    if not filas:
+        return ("No hay datos de <b>{}</b> en {}.\n"
+                "Todavía no corrió la ingesta o esa liga no tiene cobertura."
+                .format(esc(titulo.lower()), esc(donde)))
+
+    lineas = ["{:>2} {:<15}{:>4} {:>5}".format("#", "jugador", "tot", "x90")]
+    for n, f in enumerate(filas, 1):
+        lineas.append("{:>2} {:<15}{:>4} {:>5}".format(
+            n, cortar(f["jugador"], 15), f["total"],
+            "{:.2f}".format(f["p90"] or 0)))
+    return "<b>{}</b> — {}{}\n<pre>{}</pre>\n<i>mín. {} minutos jugados</i>".format(
+        esc(titulo), esc(donde), " (cada 90')" if por_90 else "",
+        esc("\n".join(lineas)), config.MINUTOS_MINIMOS)
+
+
+def _jugador(db, args):
+    if not args:
+        return "Usá: <code>/jugador Messi</code>"
+    filas = db.buscar_jugador(" ".join(args))
+    if not filas:
+        return "No encontré a nadie con ese nombre."
+    partes = []
+    for f in filas:
+        m = f["minutos"] or 0
+        p90 = lambda v: (v or 0) * 90.0 / m if m else 0
+        partes.append(
+            "<b>{}</b> — {}\n<pre>{} partidos · {} min\n"
+            "remates          {:>4}  ({:.2f} x90)\n"
+            "remates al arco  {:>4}  ({:.2f} x90)\n"
+            "faltas recibidas {:>4}  ({:.2f} x90)\n"
+            "faltas cometidas {:>4}\n"
+            "atajadas         {:>4}\n"
+            "goles            {:>4}\n"
+            "rating promedio  {:>4}</pre>".format(
+                esc(f["jugador"]), esc(f["equipo"]), f["pj"], m,
+                f["remates"], p90(f["remates"]),
+                f["remates_arco"], p90(f["remates_arco"]),
+                f["faltas_recibidas"], p90(f["faltas_recibidas"]),
+                f["faltas_cometidas"], f["atajadas"], f["goles"],
+                "{:.2f}".format(f["rating"]) if f["rating"] else "-"))
+    return "\n\n".join(partes)
+
+
+def _equipo(db, args):
+    if not args:
+        return "Usá: <code>/equipo River</code>"
+    f = db.resumen_equipo(" ".join(args))
+    if not f:
+        return "No encontré ese equipo."
+    pj = f["pj"] or 1
+    return ("<b>{}</b>\n<pre>{} partidos cargados\n"
+            "remates          {:>4}  ({:.1f} por partido)\n"
+            "remates al arco  {:>4}  ({:.1f} por partido)\n"
+            "faltas recibidas {:>4}  ({:.1f} por partido)\n"
+            "faltas cometidas {:>4}  ({:.1f} por partido)\n"
+            "atajadas         {:>4}</pre>".format(
+                esc(f["equipo"]), f["pj"],
+                f["remates"], f["remates"] / pj,
+                f["remates_arco"], f["remates_arco"] / pj,
+                f["faltas_recibidas"], f["faltas_recibidas"] / pj,
+                f["faltas_cometidas"], f["faltas_cometidas"] / pj,
+                f["atajadas"]))
+
+
+def _estado(db, extra=""):
+    e = db.estado()
+    return ("<pre>partidos en base   {}\n"
+            "con estadísticas   {}\n"
+            "jugadores          {}\n"
+            "último partido     {}</pre>{}".format(
+                e["partidos"], e["con_stats"], e["jugadores"],
+                e["ultimo"] or "-", extra))
+
+
+def responder(db, chat_id, texto, info_base=""):
+    """Devuelve el texto de respuesta, o None si no hay que contestar."""
+    texto = (texto or "").strip()
+    if not texto.startswith("/"):
+        return None
+
+    if config.CHATS_PERMITIDOS and chat_id not in config.CHATS_PERMITIDOS:
+        return "Bot privado. Tu chat_id es <code>{}</code>".format(chat_id)
+
+    partes = re.split(r"\s+", texto)
+    cmd = partes[0].lower().split("@")[0].lstrip("/")
+    args = partes[1:]
+
+    if cmd in ("start", "ayuda", "help"):
+        extra = ""
+        if not config.CHATS_PERMITIDOS:
+            extra = ("\n\n<i>Tu chat_id: <code>{}</code> — cargalo en la "
+                     "variable CHATS_PERMITIDOS para dejar el bot privado.</i>"
+                     .format(chat_id))
+        return AYUDA + extra
+
+    if db is None:
+        return ("Todavía no hay base de datos cargada.\n"
+                "Corré el workflow <b>ingesta</b> en GitHub y probá de nuevo "
+                "en unos minutos.")
+
+    if cmd in METRICAS:
+        return _ranking(db, cmd, args)
+    if cmd == "jugador":
+        return _jugador(db, args)
+    if cmd == "equipo":
+        return _equipo(db, args)
+    if cmd == "estado":
+        return _estado(db, info_base)
+    return "No conozco ese comando. Probá /ayuda"
