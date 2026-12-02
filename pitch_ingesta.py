@@ -20,16 +20,19 @@ from futbol_db import DB
 
 BASE = "https://api.pitchapi.dev/v1"
 # Códigos internos que FutTotalBot ya usa para filtrar ligas.
+# Claves exactas del catálogo (/leagues): nombre + código ISO-3 de país.
 LIGAS = {
-    ("premier league", "england"): 39,
-    ("laliga", "spain"): 140,
-    ("la liga", "spain"): 140,
-    ("serie a", "italy"): 135,
-    ("bundesliga", "germany"): 78,
-    ("ligue 1", "france"): 61,
-    ("liga profesional", "argentina"): 128,
-    ("liga profesional de futbol", "argentina"): 128,
+    ("premier league", "ENG"): 39,
+    ("laliga", "ESP"): 140,
+    ("la liga", "ESP"): 140,
+    ("primera division", "ESP"): 140,
+    ("serie a", "ITA"): 135,
+    ("bundesliga", "DEU"): 78,
+    ("ligue 1", "FRA"): 61,
+    ("liga profesional", "ARG"): 128,
+    ("liga profesional de futbol", "ARG"): 128,
 }
+
 METRICAS = {
     "Minutes played": "minutos",
     "Total shots": "remates",
@@ -139,19 +142,27 @@ class Cliente:
         raise RuntimeError("Reintentos agotados")
 
 
-def liga_local(partido):
-    """Exigir país y competición explícitos para evitar homónimos."""
+def catalogar_ligas(catalogo):
+    """Asociar identificador opaco PitchAPI a liga conocida, sin adivinar país."""
+    ids = {}
+    for entrada in catalogo:
+        if not isinstance(entrada, dict):
+            continue
+        nombre = str(entrada.get("name") or "").strip().lower()
+        pais = str(entrada.get("country_code") or "").strip().upper()
+        liga = LIGAS.get((nombre, pais))
+        identificador = entrada.get("id")
+        if liga and isinstance(identificador, str) and identificador.startswith("l_"):
+            ids[identificador] = liga
+    return ids
+
+
+def liga_local(partido, ids_ligas):
     liga = partido.get("league") or {}
     if not isinstance(liga, dict):
         return None
-    nombre = (liga.get("name") or "").strip().lower()
-    pais_obj = liga.get("country") or ""
-    pais = (pais_obj.get("name") if isinstance(pais_obj, dict)
-            else pais_obj)
-    if not isinstance(pais, str):
-        return None
-    pais = pais.strip().lower()
-    return LIGAS.get((nombre, pais))
+    return ids_ligas.get(liga.get("id"))
+
 
 def nombre_equipo(obj):
     if isinstance(obj, dict):
@@ -168,6 +179,14 @@ def ejecutar(dias, liga_alias, max_partidos, cliente, db, hoy=None):
     hoy = hoy or dt.datetime.now(dt.timezone.utc).date()
     destino = {cfg["alias"]: lid for lid, cfg in config.LIGAS.items()}
     liga_elegida = destino.get(liga_alias) if liga_alias != "todas" else None
+    catalogo = cliente.pedir("/leagues")
+    items = catalogo.get("leagues") if isinstance(catalogo, dict) else None
+    if not isinstance(items, list):
+        raise RuntimeError("Catálogo de ligas PitchAPI sin formato válido")
+    ids_ligas = catalogar_ligas(items)
+    print("Competiciones verificadas por país:", len(ids_ligas))
+    if not ids_ligas:
+        raise RuntimeError("No hay ligas verificadas en el catálogo PitchAPI")
     procesados = 0
     vistos = 0
     errores = 0
@@ -178,7 +197,7 @@ def ejecutar(dias, liga_alias, max_partidos, cliente, db, hoy=None):
         if not isinstance(partidos, list):
             raise RuntimeError("Formato de listado inesperado")
         for partido in partidos:
-            lid = liga_local(partido)
+            lid = liga_local(partido, ids_ligas)
             if not lid or (liga_elegida and lid != liga_elegida):
                 continue
             if any(nombre_equipo(partido.get(c)) in ("Home", "Away", "Local", "Visitante")
