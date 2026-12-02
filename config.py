@@ -30,7 +30,7 @@ DB_URL = _env("DB_URL")
 GITHUB_TOKEN = _env("GITHUB_TOKEN")
 
 # Clave para proteger el endpoint que dispara la ingesta a mano.
-CLAVE_CRON = _env("CLAVE_CRON", "cambiame")
+CLAVE_CRON = _env("CLAVE_CRON")
 
 DB_PATH = _env("DB_PATH", "futbol.db")
 PORT = int(_env("PORT", "8000"))
