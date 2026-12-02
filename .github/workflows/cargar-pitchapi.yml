@@ -45,7 +45,7 @@ concurrency:
 jobs:
   cargar:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       PITCH_API_KEY: ${{ secrets.PITCH_API_KEY }}
       PYTHONUNBUFFERED: "1"
@@ -73,7 +73,7 @@ jobs:
           if [ "${{ github.event_name }}" = "push" ]; then
             DIAS=90
             OFFSET=35
-            MAX_PARTIDOS=110
+            MAX_PARTIDOS=500
           elif [ "${{ github.event_name }}" = "schedule" ]; then
             if [ "${{ github.event.schedule }}" = "37 11 * * 0" ]; then
               DIAS=90
