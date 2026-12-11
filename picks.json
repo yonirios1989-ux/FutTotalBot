@@ -1,13 +1,13 @@
 {
-  "fecha_utc": "2026-12-10",
+  "fecha_utc": "2026-12-11",
   "ventana_dias": 3,
-  "partidos_proximos": 20,
+  "partidos_proximos": 36,
   "candidatos": [],
   "auditoria": {
-    "evaluados": 915,
+    "evaluados": 1648,
     "descartes": {
-      "muestra_jugador": 883,
-      "rival_cobertura_insuficiente": 32
+      "muestra_jugador": 1579,
+      "rival_cobertura_insuficiente": 69
     }
   },
   "aviso": "Ranking de consistencia descriptiva, NO probabilidad estimada ni recomendación de rentabilidad. Sin cuotas verificadas, alineaciones confirmadas o validación retrospectiva."
