@@ -1,12 +1,12 @@
 {
-  "fecha_utc": "2026-12-11",
+  "fecha_utc": "2026-12-12",
   "ventana_dias": 3,
-  "partidos_proximos": 36,
+  "partidos_proximos": 37,
   "candidatos": [],
   "auditoria": {
-    "evaluados": 1648,
+    "evaluados": 1700,
     "descartes": {
-      "muestra_jugador": 1579,
+      "muestra_jugador": 1631,
       "rival_cobertura_insuficiente": 69
     }
   },
