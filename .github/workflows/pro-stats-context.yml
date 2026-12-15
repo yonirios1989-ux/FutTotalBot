@@ -1,0 +1,24 @@
+name: PRO STATS context verification
+on:
+  push:
+    branches: [nba-historicos-v1]
+    paths:
+      - 'defense_context.py'
+      - 'nba_periods.py'
+      - 'daily_report.py'
+      - 'tests/test_defense_context.py'
+      - 'tests/test_nba_periods.py'
+      - 'tests/test_daily_report.py'
+      - '.github/workflows/pro-stats-context.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -e
+          for module in defense_context nba_periods daily_report; do
+            python -m unittest discover -s tests -p "test_${module}.py" -v
+          done
