@@ -3,11 +3,9 @@ on:
   push:
     branches: [nba-historicos-v1]
     paths:
-      - 'pro_stats*'
-      - 'paper_tracker.py'
-      - 'player_catalog.py'
-      - 'rival_context.py'
-      - 'tests/test_*.py'
+      - '**.py'
+      - 'pro_stats.html'
+      - 'requirements*.txt'
       - '.github/workflows/pro-stats-full.yml'
 permissions:
   contents: read
@@ -17,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          for module in paper_tracker player_catalog rival_context stats_report history_windows sdhq_store sdhq_client; do
+          for module in paper_tracker player_catalog rival_context stats_report history_windows sdhq_store sdhq_client defense_context backtest_markets opportunity_scan hoopr_batch hoopr_scoring period_refresh period_store period_history period_reconcile period_calendar_store catalog_import; do
             python -m unittest discover -s tests -p "test_${module}.py" -v || exit 1
           done
       - run: |
