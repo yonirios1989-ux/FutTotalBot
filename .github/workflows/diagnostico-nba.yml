@@ -1,0 +1,21 @@
+name: Diagnostico fuentes NBA
+on:
+  push:
+    branches: [nba-historicos-v1]
+    paths:
+      - nba_provider_probe.py
+      - .github/workflows/diagnostico-nba.yml
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python nba_provider_probe.py
+        env:
+          BALLDONTLIE_API_KEY: ${{ secrets.BALLDONTLIE_API_KEY }}
