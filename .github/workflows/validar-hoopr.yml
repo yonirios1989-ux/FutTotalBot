@@ -1,0 +1,26 @@
+name: Validar HoopR
+on:
+  push:
+    branches: [nba-historicos-v1]
+    paths: [.github/workflows/validar-hoopr.yml]
+permissions:
+  contents: read
+jobs:
+  historical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+      - name: Install HoopR
+        run: Rscript -e 'install.packages("hoopR", repos="https://cloud.r-project.org")'
+      - name: Inspect current season datasets
+        run: |
+          Rscript -e 'library(hoopR); b <- load_nba_player_box(seasons=2027); stopifnot(nrow(b)>0); print(names(b)); print(nrow(b)); write.csv(head(b,100), "box-sample.csv",row.names=FALSE); p <- load_nba_pbp(seasons=2027); stopifnot(nrow(p)>0); print(names(p)); print(nrow(p)); write.csv(head(p,1000),"pbp-sample.csv",row.names=FALSE)'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hoopr-schema-samples
+          path: |
+            box-sample.csv
+            pbp-sample.csv
+          retention-days: 7
