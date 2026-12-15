@@ -1,0 +1,16 @@
+name: Statistics regression
+on:
+  push:
+    branches: [nba-historicos-v1]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest discover -s tests -p 'test_nba*.py' -v
+      - run: python -m unittest discover -s tests -p 'test_sdhq_client.py' -v
