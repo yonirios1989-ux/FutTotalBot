@@ -1,0 +1,37 @@
+name: HoopR real integration smoke
+on:
+  push:
+    branches: [nba-historicos-v1]
+    paths:
+      - '.github/workflows/hoopr-real-smoke.yml'
+      - 'hoopr_*.py'
+      - 'period_*.py'
+      - 'nba_periods.py'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          packages: |
+            any::hoopR
+            any::jsonlite
+      - run: |
+          Rscript -e 'p <- hoopR::load_nba_pbp(seasons=2027); b <- hoopR::load_nba_player_box(seasons=2027); ids <- head(intersect(unique(p$game_id[p$type_text=="End Period" & p$period_number>=4]),unique(b$game_id)),10); stopifnot(length(ids)>0); jsonlite::write_json(list(plays=p[p$game_id %in% ids,],boxes=b[b$game_id %in% ids,]),"sample.json",dataframe="rows",na="null",auto_unbox=TRUE)'
+      - run: |
+          python - <<'PY'
+          import json,sqlite3,collections
+          from hoopr_batch import ingest_batch
+          with open("sample.json") as f: sample=json.load(f)
+          db=sqlite3.connect(":memory:")
+          result=ingest_batch(db,sample["plays"],sample["boxes"])
+          print("Stored rows:",result["stored"])
+          print("Rejection reasons:",dict(collections.Counter(result["rejected"].values())))
+          assert result["stored"]>0, "No real game passed reconciliation"
+          assert db.execute("select count(*) from nba_period_results").fetchone()[0]==result["stored"]
+          PY
