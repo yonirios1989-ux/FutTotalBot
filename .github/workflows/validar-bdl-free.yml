@@ -1,0 +1,29 @@
+name: Validar BALLDONTLIE gratuito
+on:
+  push:
+    branches: [nba-historicos-v1]
+    paths: [.github/workflows/validar-bdl-free.yml]
+permissions:
+  contents: read
+jobs:
+  auth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check free endpoints
+        env:
+          BALLDONTLIE_API_KEY: ${{ secrets.BALLDONTLIE_API_KEY }}
+        run: |
+          python - <<'PY'
+          import os
+          from nba_provider_probe import probe, bdl
+          key = os.environ.get("BALLDONTLIE_API_KEY", "").strip()
+          if not key:
+              raise SystemExit("Missing key")
+          for path in ("teams", "players?per_page=1", "games?per_page=1"):
+              result = probe("https://api.balldontlie.io/v1/" + path, bdl, {"Authorization": key})
+              print(path, result)
+              if result["status"] != "ok":
+                  raise SystemExit(1)
+          PY
