@@ -1,0 +1,27 @@
+name: Validar SportsDataHQ
+on:
+  push:
+    branches: [nba-historicos-v1]
+    paths: [.github/workflows/validar-sdhq.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify NBA and soccer standings
+        env:
+          SDHQ_API_KEY: ${{ secrets.SDHQ_API_KEY }}
+        run: |
+          python - <<'PY'
+          import os,json,urllib.request
+          key=os.environ.get("SDHQ_API_KEY","").strip()
+          if not key: raise SystemExit("Missing SDHQ_API_KEY")
+          for sport in ("nba","soccer"):
+              req=urllib.request.Request("https://api.sportsdatahq.com/v1/"+sport+"/get_standings",data=b'{}',headers={"x-api-key":key,"content-type":"application/json"})
+              with urllib.request.urlopen(req,timeout=20) as r:
+                  body=json.load(r)
+                  if not body.get("data"): raise ValueError("Empty response")
+                  print(sport,"OK","credits used:",r.headers.get("x-credits-used"))
+          PY
