@@ -41,6 +41,14 @@ jobs:
                   assert get("/api/report?sport=nba&player=1&fields=PTS&line=10.5&opponent=A")["context"]["head_to_head"]["5"]["hits"]==1
                   assert get("/api/paper")["pending"]==0
                   with urllib.request.urlopen(base+"/") as r: assert b"PRO STATS" in r.read()
+                  import urllib.error
+                  for headers in ({"Host":"untrusted.example"}, {"Sec-Fetch-Site":"cross-site"}):
+                      try:
+                          urllib.request.urlopen(urllib.request.Request(base+"/api/paper",headers=headers))
+                      except urllib.error.HTTPError as e:
+                          assert e.code==403
+                      else:
+                          raise AssertionError("Untrusted request accepted")
               finally:
                   server.shutdown()
                   server.server_close()
