@@ -8,6 +8,7 @@ from stats_report import report
 from player_catalog import search
 from rival_context import opponent_context
 from paper_tracker import summary
+from period_calendar_store import report_saved
 
 def handler(db_path):
     class Handler(BaseHTTPRequestHandler):
@@ -38,8 +39,14 @@ def handler(db_path):
                         line=float(q["line"][0])
                         side=q.get("side",["over"])[0]
                         cutoff=dt.date.today().isoformat()
-                        data=report(db,sport,player,fields,line,side,cutoff)
-                        if q.get("opponent"):
+                        period=q.get("period",[""])[0]
+                        if period:
+                            if sport!="nba" or period not in ("1","2","3","4"):
+                                raise ValueError("Invalid period")
+                            data=report_saved(db,player,int(period),fields,line,side,cutoff)
+                        else:
+                            data=report(db,sport,player,fields,line,side,cutoff)
+                        if not period and q.get("opponent"):
                             data["context"]=opponent_context(load(db,sport,player,cutoff),fields,line,q["opponent"][0],side,cutoff)
                 self.send(200,json.dumps(data,allow_nan=False).encode(),"application/json")
             except (ValueError,KeyError):
