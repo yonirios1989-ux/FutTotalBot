@@ -25,6 +25,11 @@ def handler(db_path):
             # Query strings contain player selections; avoid retaining them in logs.
             pass
         def do_GET(self):
+            # Reject DNS rebinding and cross-origin browser requests to the local service.
+            host=self.headers.get("Host","")
+            port=self.server.server_port
+            if host not in (f"127.0.0.1:{port}",f"localhost:{port}") or self.headers.get("Sec-Fetch-Site") == "cross-site":
+                return self.send(403,b"Forbidden","text/plain")
             u=urlsplit(self.path)
             if u.path=="/":
                 return self.send(200,Path(__file__).with_name("pro_stats.html").read_bytes(),"text/html; charset=utf-8")
