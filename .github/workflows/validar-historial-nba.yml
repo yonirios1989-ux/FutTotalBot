@@ -1,0 +1,22 @@
+name: Validar historial NBA SDHQ
+on:
+  push:
+    branches: [nba-historicos-v1]
+    paths: [.github/workflows/validar-historial-nba.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python - <<'PY'
+          from sdhq_history import history
+          r=history("nba","4065648",2026,50)
+          assert len(r["rows"])>=10
+          assert any(x["PTS"] is not None for x in r["rows"])
+          print("valid rows:",len(r["rows"]),"credits:",r["credits_used"])
+          PY
+        env:
+          SDHQ_API_KEY: ${{ secrets.SDHQ_API_KEY }}
