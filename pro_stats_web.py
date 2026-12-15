@@ -3,8 +3,11 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlsplit,parse_qs
 from pathlib import Path
 import datetime as dt
-from sdhq_store import connect
+from sdhq_store import connect,load
 from stats_report import report
+from player_catalog import search
+from rival_context import opponent_context
+from paper_tracker import summary
 
 def handler(db_path):
     class Handler(BaseHTTPRequestHandler):
@@ -19,12 +22,25 @@ def handler(db_path):
             u=urlsplit(self.path)
             if u.path=="/":
                 return self.send(200,Path(__file__).with_name("pro_stats.html").read_bytes(),"text/html; charset=utf-8")
-            if u.path!="/api/report": return self.send(404,b"Not found","text/plain")
+            if u.path not in ("/api/report","/api/players","/api/paper"): return self.send(404,b"Not found","text/plain")
             db=None
             try:
                 q=parse_qs(u.query)
                 db=connect(db_path)
-                data=report(db,q["sport"][0],q["player"][0],q["fields"][0].split(","),float(q["line"][0]),q.get("side",["over"])[0],dt.date.today().isoformat())
+                if u.path=="/api/paper": data=summary(db)
+                else:
+                    sport=q["sport"][0]
+                    if sport not in ("nba","soccer"): raise ValueError("Invalid sport")
+                    if u.path=="/api/players": data=search(db,sport,q.get("q",[""])[0])
+                    else:
+                        player=q["player"][0]
+                        fields=q["fields"][0].split(",")
+                        line=float(q["line"][0])
+                        side=q.get("side",["over"])[0]
+                        cutoff=dt.date.today().isoformat()
+                        data=report(db,sport,player,fields,line,side,cutoff)
+                        if q.get("opponent"):
+                            data["context"]=opponent_context(load(db,sport,player,cutoff),fields,line,q["opponent"][0],side,cutoff)
                 self.send(200,json.dumps(data,allow_nan=False).encode(),"application/json")
             except (ValueError,KeyError):
                 self.send(400,b'{"error":"Invalid market or parameters"}',"application/json")
