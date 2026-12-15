@@ -26,10 +26,14 @@ jobs:
       - run: |
           python - <<'PY'
           import json,sqlite3,collections
-          from hoopr_batch import ingest_batch
+          from hoopr_refresh import refresh
+          from player_catalog import search
           with open("sample.json") as f: sample=json.load(f)
           db=sqlite3.connect(":memory:")
-          result=ingest_batch(db,sample["plays"],sample["boxes"])
+          result=refresh(db,sample["plays"],sample["boxes"])
+          assert result["catalog"]>0, "No provider player names found"
+          player_id,name=db.execute("SELECT player_id,name FROM player_catalog WHERE provider='hoopr' ORDER BY player_id LIMIT 1").fetchone()
+          assert any(r["id"]==player_id for r in search(db,"nba",name,provider="hoopr",limit=50))
           print("Stored rows:",result["stored"])
           print("Rejection reasons:",dict(collections.Counter(result["rejected"].values())))
           assert result["stored"]>0, "No real game passed reconciliation"
