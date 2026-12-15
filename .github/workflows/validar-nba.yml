@@ -1,0 +1,30 @@
+name: Validar NBA
+on:
+  push:
+    branches: [nba-historicos-v1]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest discover -s tests -p test_nba_historicos.py -v
+  provider:
+    needs: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements-nba.txt
+      - name: Check historical data
+        run: |
+          python nba_historicos.py --player-id 2544 --season 2023-24 --metric puntos --line 20.5 --cutoff 2024-07-01 > nba-check.json
+          python -c "import json; d=json.load(open('nba-check.json')); assert d['windows']['50']['valid'] == 50, d; print('50 valid historical records')"
