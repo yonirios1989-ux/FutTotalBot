@@ -1,0 +1,16 @@
+name: PRO STATS period verification
+on:
+  push:
+    branches: [nba-historicos-v1]
+    paths:
+      - '*period*.py'
+      - 'tests/test_*period*.py'
+      - '.github/workflows/pro-stats-periods.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m unittest discover -s tests -p 'test_*period*.py' -v
