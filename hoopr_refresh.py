@@ -1,6 +1,7 @@
 """Refresh completed-game snapshots in an isolated transaction."""
 import sqlite3
 from hoopr_batch import ingest_batch
+from player_catalog import init as catalog_init, key as catalog_key
 from period_calendar_store import save_boxes, init as calendar_init
 
 def refresh(db, plays, boxes):
@@ -12,6 +13,12 @@ def refresh(db, plays, boxes):
     games = {str(r["game_id"]) for r in boxes}
     if any(str(r["game_id"]) not in games for r in plays):
         raise ValueError("Events without completed box scores")
+    # Only use explicit provider names; never infer identity from another source.
+    names = {}
+    for row in sorted(boxes, key=lambda r: str(r["game_date"])):
+        name = row.get("athlete_display_name")
+        if isinstance(name, str) and name.strip():
+            names[str(row["athlete_id"])] = name.strip()
     # Existing helpers commit their transactions; stage on a private copy.
     stage = sqlite3.connect(":memory:")
     try:
@@ -28,10 +35,13 @@ def refresh(db, plays, boxes):
         with db:
             calendar_init(db)
             scores_init(db)
+            catalog_init(db)
+            db.executemany("INSERT OR REPLACE INTO player_catalog VALUES(?,?,?,?,?)",
+                [("nba", "hoopr", p, n, catalog_key(n)) for p,n in names.items()])
             for table in ("nba_period_calendar", "nba_period_results"):
                 db.executemany("DELETE FROM "+table+" WHERE source='hoopr' AND game=?", [(g,) for g in games])
             db.executemany("INSERT INTO nba_period_calendar VALUES(?,?,?,?,?)", [r for r in calendar if r[1] in games])
             db.executemany("INSERT INTO nba_period_results VALUES(?,?,?,?,?,?,?)", [r for r in scores if r[1] in games])
-        return {**result, "calendar": count}
+        return {**result, "calendar": count, "catalog": len(names)}
     finally:
         stage.close()
