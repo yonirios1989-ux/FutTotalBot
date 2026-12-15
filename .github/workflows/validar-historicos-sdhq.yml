@@ -1,0 +1,33 @@
+name: Validar historicos SDHQ
+on:
+  push:
+    branches: [nba-historicos-v1]
+    paths: [.github/workflows/validar-historicos-sdhq.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate soccer player match log
+        env:
+          SDHQ_API_KEY: ${{ secrets.SDHQ_API_KEY }}
+        run: |
+          python - <<'PY'
+          from sdhq_client import request
+          result=request("soccer","get_player_games",{"player_id":"280555","limit":10})
+          data=result["data"]
+          if not data: raise ValueError("Empty player history")
+          print("credits:",result["credits_used"])
+          print("response type:",type(data).__name__)
+          if isinstance(data,dict):
+              print("fields:",sorted(data))
+              for k,v in data.items():
+                  if isinstance(v,list):
+                      print(k,len(v),sorted(v[0]) if v and isinstance(v[0],dict) else "")
+          elif isinstance(data,list):
+              print("rows:",len(data))
+              if data and isinstance(data[0],dict): print("fields:",sorted(data[0]))
+          PY
