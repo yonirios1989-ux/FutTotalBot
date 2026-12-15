@@ -1,4 +1,4 @@
-import argparse,json
+import argparse,json,math
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlsplit,parse_qs
 from pathlib import Path
@@ -17,8 +17,13 @@ def handler(db_path):
             self.send_header("Content-Type",kind)
             self.send_header("Cache-Control","no-store")
             self.send_header("X-Content-Type-Options","nosniff")
+            self.send_header("X-Frame-Options","DENY")
+            self.send_header("Referrer-Policy","no-referrer")
             self.end_headers()
             self.wfile.write(body)
+        def log_message(self, format, *args):
+            # Query strings contain player selections; avoid retaining them in logs.
+            pass
         def do_GET(self):
             u=urlsplit(self.path)
             if u.path=="/":
@@ -26,18 +31,23 @@ def handler(db_path):
             if u.path not in ("/api/report","/api/players","/api/paper"): return self.send(404,b"Not found","text/plain")
             db=None
             try:
-                q=parse_qs(u.query)
+                q=parse_qs(u.query,max_num_fields=12)
+                if any(len(v)!=1 or len(v[0])>256 for v in q.values()): raise ValueError("Invalid query")
                 db=connect(db_path)
                 if u.path=="/api/paper": data=summary(db)
                 else:
                     sport=q["sport"][0]
                     if sport not in ("nba","soccer"): raise ValueError("Invalid sport")
-                    if u.path=="/api/players": data=search(db,sport,q.get("q",[""])[0])
+                    if u.path=="/api/players":
+                        period=q.get("period",[""])[0]
+                        if period and (sport!="nba" or period not in ("1","2","3","4")): raise ValueError("Invalid period")
+                        data=search(db,sport,q.get("q",[""])[0],provider="hoopr" if period else "sdhq")
                     else:
                         player=q["player"][0]
                         fields=q["fields"][0].split(",")
                         line=float(q["line"][0])
                         side=q.get("side",["over"])[0]
+                        if not math.isfinite(line) or line<0 or side not in ("over","under"): raise ValueError("Invalid line or side")
                         cutoff=dt.date.today().isoformat()
                         period=q.get("period",[""])[0]
                         if period:
