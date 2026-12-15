@@ -1,0 +1,49 @@
+name: PRO STATS full verification
+on:
+  push:
+    branches: [nba-historicos-v1]
+    paths:
+      - 'pro_stats*'
+      - 'paper_tracker.py'
+      - 'player_catalog.py'
+      - 'rival_context.py'
+      - 'tests/test_*.py'
+      - '.github/workflows/pro-stats-full.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          for module in paper_tracker player_catalog rival_context stats_report history_windows sdhq_store sdhq_client; do
+            python -m unittest discover -s tests -p "test_${module}.py" -v || exit 1
+          done
+      - run: |
+          python - <<'PY'
+          import tempfile,threading,json,urllib.request
+          from http.server import ThreadingHTTPServer
+          from pro_stats_web import handler
+          from sdhq_store import connect,save
+          from player_catalog import save_players
+          with tempfile.TemporaryDirectory() as d:
+              path=d+"/test.db"
+              db=connect(path)
+              save_players(db,"nba","sdhq",[{"id":"1","name":"Test Player"}])
+              save(db,"nba","1",[{"Game_ID":"1","GAME_DATE":"2020-01-01","MIN":30,"PTS":12,"opponent":"A"}])
+              db.close()
+              server=ThreadingHTTPServer(("127.0.0.1",0),handler(path))
+              threading.Thread(target=server.serve_forever,daemon=True).start()
+              base="http://127.0.0.1:"+str(server.server_port)
+              try:
+                  def get(path):
+                      with urllib.request.urlopen(base+path) as r: return json.load(r)
+                  assert get("/api/players?sport=nba&q=test")[0]["id"]=="1"
+                  assert get("/api/report?sport=nba&player=1&fields=PTS&line=10.5&opponent=A")["context"]["head_to_head"]["5"]["hits"]==1
+                  assert get("/api/paper")["pending"]==0
+                  with urllib.request.urlopen(base+"/") as r: assert b"PRO STATS" in r.read()
+              finally:
+                  server.shutdown()
+                  server.server_close()
+          PY
