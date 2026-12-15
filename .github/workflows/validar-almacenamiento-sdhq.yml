@@ -1,0 +1,30 @@
+name: Validar almacenamiento SDHQ
+on:
+  push:
+    branches: [nba-historicos-v1]
+    paths: [.github/workflows/validar-almacenamiento-sdhq.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m unittest discover -s tests -p 'test_sdhq*.py' -v
+      - run: |
+          python - <<'PY'
+          import datetime as dt
+          from sdhq_store import connect,refresh,load
+          from sdhq_history import FIELDS
+          db=connect("sdhq.db")
+          for sport,player,season in [("nba","4065648",2026),("soccer","280555",None)]:
+              print(sport,refresh(db,sport,player,season,50))
+              rows=load(db,sport,player,dt.date.today().isoformat())
+              assert rows
+              print("stored:",len(rows))
+              for field in FIELDS[sport]:
+                  print(field,sum(r.get(field) is not None for r in rows),"/",len(rows))
+          db.close()
+          PY
+        env:
+          SDHQ_API_KEY: ${{ secrets.SDHQ_API_KEY }}
