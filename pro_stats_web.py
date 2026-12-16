@@ -44,7 +44,12 @@ def handler(db_path, private_host=None, private_password=None):
                 self.send_header("Cache-Control","no-store")
                 self.end_headers()
                 return
-            if len(self.path)>4096:
+            # BaseHTTPRequestHandler normalizes leading double slashes in self.path.
+            # Validate the original request target before routing.
+            raw_target=self.requestline.split()[1]
+            if raw_target.startswith("//"):
+                return self.send(400,b"Invalid request","text/plain")
+            if len(raw_target)>4096:
                 return self.send(414,b"Request too long","text/plain")
             try:
                 u=urlsplit(self.path)
