@@ -40,7 +40,16 @@ jobs:
                   assert get("/api/players?sport=nba&q=test")[0]["id"]=="1"
                   assert get("/api/report?sport=nba&player=1&fields=PTS&line=10.5&opponent=A")["context"]["head_to_head"]["5"]["hits"]==1
                   assert get("/api/paper")["pending"]==0
-                  with urllib.request.urlopen(base+"/") as r: assert b"PRO STATS" in r.read()
+                  with urllib.request.urlopen(base+"/") as r:
+                      assert b"PRO STATS" in r.read()
+                      assert "frame-ancestors 'none'" in r.headers["Content-Security-Policy"]
+                  for route,status in (("/"+"x"*4097,414),("//untrusted.example/api/paper",400)):
+                      try:
+                          urllib.request.urlopen(base+route)
+                      except urllib.error.HTTPError as e:
+                          assert e.code==status
+                      else:
+                          raise AssertionError("Invalid request accepted")
                   import urllib.error
                   for headers in ({"Host":"untrusted.example"}, {"Sec-Fetch-Site":"cross-site"}):
                       try:
