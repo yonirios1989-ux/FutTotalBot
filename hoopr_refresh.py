@@ -45,3 +45,31 @@ def refresh(db, plays, boxes):
         return {**result, "calendar": count, "catalog": len(names)}
     finally:
         stage.close()
+
+
+def main():
+    """Import an authorized local HoopR JSON snapshot; never publish the database."""
+    import argparse
+    import json
+    from pathlib import Path
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", required=True, type=Path)
+    parser.add_argument("--db", required=True, type=Path)
+    args = parser.parse_args()
+    with args.input.open(encoding="utf-8") as source:
+        payload = json.load(source)
+    if not isinstance(payload, dict) or any(
+        not isinstance(payload.get(key), list) for key in ("plays", "boxes")
+    ):
+        parser.error("Expected JSON object with plays and boxes arrays")
+    db = sqlite3.connect(args.db)
+    try:
+        result = refresh(db, payload["plays"], payload["boxes"])
+        print(json.dumps({"stored": result["stored"], "calendar": result["calendar"],
+                          "catalog": result["catalog"], "rejected_games": len(result["rejected"])}))
+    finally:
+        db.close()
+
+
+if __name__ == "__main__":
+    main()
