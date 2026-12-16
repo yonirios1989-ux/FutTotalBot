@@ -1,6 +1,12 @@
 name: HoopR real integration smoke
 on:
   workflow_dispatch:
+    inputs:
+      season:
+        description: "NBA season ending year (e.g. 2025)"
+        required: true
+        default: "2025"
+        type: string
   push:
     branches: [nba-historicos-v1]
     paths:
@@ -22,15 +28,20 @@ jobs:
           packages: |
             any::hoopR
             any::jsonlite
-      - run: |
-          Rscript -e 'p <- hoopR::load_nba_pbp(seasons=2025); b <- hoopR::load_nba_player_box(seasons=2025); ids <- head(intersect(unique(p$game_id[p$type_text=="End Period" & p$period_number>=4]),unique(b$game_id)),10); stopifnot(length(ids)>0); jsonlite::write_json(list(plays=p[p$game_id %in% ids,],boxes=b[b$game_id %in% ids,]),"sample.json",dataframe="rows",na="null",auto_unbox=TRUE)'
+      - env:
+          HOOPR_SEASON: ${{ inputs.season || '2025' }}
+        run: |
+          Rscript -e 'season <- suppressWarnings(as.integer(Sys.getenv("HOOPR_SEASON"))); stopifnot(!is.na(season), season >= 2000, season <= 2100); p <- hoopR::load_nba_pbp(seasons=season); b <- hoopR::load_nba_player_box(seasons=season); ids <- head(intersect(unique(p$game_id[p$type_text=="End Period" & p$period_number>=4]),unique(b$game_id)),10); stopifnot(length(ids)>0); jsonlite::write_json(list(plays=p[p$game_id %in% ids,],boxes=b[b$game_id %in% ids,]),"sample.json",dataframe="rows",na="null",auto_unbox=TRUE)'
       - run: |
           python - <<'PY'
-          import json,sqlite3,collections
+          import json,sqlite3,collections,tempfile
+          from pathlib import Path
           from hoopr_refresh import refresh
           from player_catalog import search
           with open("sample.json") as f: sample=json.load(f)
-          db=sqlite3.connect(":memory:")
+          tmp=tempfile.TemporaryDirectory()
+          path=Path(tmp.name)/"smoke.sqlite"
+          db=sqlite3.connect(path)
           result=refresh(db,sample["plays"],sample["boxes"])
           assert result["catalog"]>0, "No provider player names found"
           player_id,name=db.execute("SELECT player_id,name FROM player_catalog WHERE provider='hoopr' ORDER BY player_id LIMIT 1").fetchone()
@@ -39,4 +50,13 @@ jobs:
           print("Rejection reasons:",dict(collections.Counter(result["rejected"].values())))
           assert result["stored"]>0, "No real game passed reconciliation"
           assert db.execute("select count(*) from nba_period_results").fetchone()[0]==result["stored"]
+          before=db.execute("SELECT * FROM nba_period_results ORDER BY source,game,period,player").fetchall()
+          db.close()
+          db=sqlite3.connect(path)
+          assert db.execute("SELECT * FROM nba_period_results ORDER BY source,game,period,player").fetchall()==before
+          again=refresh(db,sample["plays"],sample["boxes"])
+          assert again==result, "Refresh is not idempotent"
+          assert db.execute("SELECT * FROM nba_period_results ORDER BY source,game,period,player").fetchall()==before
+          db.close()
+          tmp.cleanup()
           PY
