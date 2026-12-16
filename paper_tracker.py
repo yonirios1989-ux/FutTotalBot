@@ -24,7 +24,9 @@ def settle(db,id,actual=None,void=False):
         if not void and (actual is None or not math.isfinite(actual) or actual<0): raise ValueError("Invalid result")
         result="void" if void or actual==line else "win" if (actual>line if side=="over" else actual<line) else "loss"
         profit=0 if result=="void" else stake*(odds-1) if result=="win" else -stake
-        db.execute("UPDATE paper_picks SET result=?,profit=? WHERE id=? AND result IS NULL",(result,profit,id))
+        updated = db.execute("UPDATE paper_picks SET result=?,profit=? WHERE id=? AND result IS NULL",(result,profit,id))
+        if updated.rowcount != 1:
+            raise ValueError("Unknown or settled prediction")
     return result
 
 def summary(db):
