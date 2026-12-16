@@ -1,4 +1,4 @@
-import argparse,json,math
+import argparse,json,math,os,hmac,base64
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlsplit,parse_qs
 from pathlib import Path
@@ -10,7 +10,12 @@ from rival_context import opponent_context
 from paper_tracker import summary
 from period_calendar_store import report_saved
 
-def handler(db_path):
+def handler(db_path, private_host=None, private_password=None):
+    if bool(private_host) != bool(private_password):
+        raise ValueError('Private host and password must be configured together')
+    if private_password and len(private_password) < 24:
+        raise ValueError('Private password must have at least 24 characters')
+    expected = ('Basic ' + base64.b64encode(('prostats:' + private_password).encode()).decode()) if private_password else None
     class Handler(BaseHTTPRequestHandler):
         def send(self,status,body,kind):
             self.send_response(status)
@@ -28,8 +33,15 @@ def handler(db_path):
             # Reject DNS rebinding and cross-origin browser requests to the local service.
             host=self.headers.get("Host","")
             port=self.server.server_port
-            if host not in (f"127.0.0.1:{port}",f"localhost:{port}") or self.headers.get("Sec-Fetch-Site") == "cross-site":
+            allowed = (private_host,) if expected else (f"127.0.0.1:{port}",f"localhost:{port}")
+            if host not in allowed or self.headers.get("Sec-Fetch-Site") == "cross-site":
                 return self.send(403,b"Forbidden","text/plain")
+            if expected and not hmac.compare_digest(self.headers.get("Authorization","").encode(),expected.encode()):
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Basic realm="PRO STATS", charset="UTF-8"')
+                self.send_header("Cache-Control","no-store")
+                self.end_headers()
+                return
             u=urlsplit(self.path)
             if u.path=="/":
                 return self.send(200,Path(__file__).with_name("pro_stats.html").read_bytes(),"text/html; charset=utf-8")
@@ -73,6 +85,10 @@ def handler(db_path):
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("--db",default="sdhq.db")
-    p.add_argument("--port",type=int,default=8080)
+    p.add_argument("--port",type=int,default=int(os.environ.get("PORT","8080")))
     a=p.parse_args()
-    ThreadingHTTPServer(("127.0.0.1",a.port),handler(a.db)).serve_forever()
+    host=os.environ.get("PRO_STATS_PRIVATE_HOST")
+    password=os.environ.get("PRO_STATS_PRIVATE_PASSWORD")
+    app=handler(a.db,host,password)
+    # Remote mode requires a trusted HTTPS-terminating reverse proxy.
+    ThreadingHTTPServer(("0.0.0.0" if host else "127.0.0.1",a.port),app).serve_forever()
