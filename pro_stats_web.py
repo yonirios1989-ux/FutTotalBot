@@ -2,6 +2,7 @@ import argparse,json,math,os,hmac,base64
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlsplit,parse_qs
 from pathlib import Path
+from sqlite3 import Error as DatabaseError
 import datetime as dt
 from sdhq_store import connect,load
 from stats_report import report
@@ -24,6 +25,7 @@ def handler(db_path, private_host=None, private_password=None):
             self.send_header("X-Content-Type-Options","nosniff")
             self.send_header("X-Frame-Options","DENY")
             self.send_header("Referrer-Policy","no-referrer")
+            self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(body)
         def log_message(self, format, *args):
@@ -42,7 +44,14 @@ def handler(db_path, private_host=None, private_password=None):
                 self.send_header("Cache-Control","no-store")
                 self.end_headers()
                 return
-            u=urlsplit(self.path)
+            if len(self.path)>4096:
+                return self.send(414,b"Request too long","text/plain")
+            try:
+                u=urlsplit(self.path)
+            except ValueError:
+                return self.send(400,b"Invalid request","text/plain")
+            if u.scheme or u.netloc:
+                return self.send(400,b"Invalid request","text/plain")
             if u.path=="/":
                 return self.send(200,Path(__file__).with_name("pro_stats.html").read_bytes(),"text/html; charset=utf-8")
             if u.path not in ("/api/report","/api/players","/api/paper"): return self.send(404,b"Not found","text/plain")
@@ -78,6 +87,8 @@ def handler(db_path, private_host=None, private_password=None):
                 self.send(200,json.dumps(data,allow_nan=False).encode(),"application/json")
             except (ValueError,KeyError):
                 self.send(400,b'{"error":"Invalid market or parameters"}',"application/json")
+            except DatabaseError:
+                self.send(503,b'{"error":"Data temporarily unavailable"}',"application/json")
             finally:
                 if db is not None: db.close()
     return Handler
