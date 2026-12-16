@@ -1,5 +1,6 @@
 name: HoopR real integration smoke
 on:
+  workflow_dispatch:
   push:
     branches: [nba-historicos-v1]
     paths:
@@ -22,7 +23,7 @@ jobs:
             any::hoopR
             any::jsonlite
       - run: |
-          Rscript -e 'p <- hoopR::load_nba_pbp(seasons=2027); b <- hoopR::load_nba_player_box(seasons=2027); ids <- head(intersect(unique(p$game_id[p$type_text=="End Period" & p$period_number>=4]),unique(b$game_id)),10); stopifnot(length(ids)>0); jsonlite::write_json(list(plays=p[p$game_id %in% ids,],boxes=b[b$game_id %in% ids,]),"sample.json",dataframe="rows",na="null",auto_unbox=TRUE)'
+          Rscript -e 'p <- hoopR::load_nba_pbp(seasons=2025); b <- hoopR::load_nba_player_box(seasons=2025); ids <- head(intersect(unique(p$game_id[p$type_text=="End Period" & p$period_number>=4]),unique(b$game_id)),10); stopifnot(length(ids)>0); jsonlite::write_json(list(plays=p[p$game_id %in% ids,],boxes=b[b$game_id %in% ids,]),"sample.json",dataframe="rows",na="null",auto_unbox=TRUE)'
       - run: |
           python - <<'PY'
           import json,sqlite3,collections
