@@ -52,4 +52,24 @@ jobs:
               finally:
                   server.shutdown()
                   server.server_close()
+              import base64
+              password="test-only-password-not-a-secret"
+              server=ThreadingHTTPServer(("127.0.0.1",0),handler(path,"beta.example",password))
+              threading.Thread(target=server.serve_forever,daemon=True).start()
+              base="http://127.0.0.1:"+str(server.server_port)
+              try:
+                  auth="Basic "+base64.b64encode(("prostats:"+password).encode()).decode()
+                  for route in ("/","/api/paper","/api/players?sport=nba"):
+                      for headers,status in (({"Host":"beta.example"},401),({"Host":"beta.example","Authorization":"Basic invalid"},401),({"Host":"wrong.example","Authorization":auth},403)):
+                          try:
+                              urllib.request.urlopen(urllib.request.Request(base+route,headers=headers))
+                          except urllib.error.HTTPError as e:
+                              assert e.code==status
+                          else:
+                              raise AssertionError("Unauthorized request accepted")
+                      with urllib.request.urlopen(urllib.request.Request(base+route,headers={"Host":"beta.example","Authorization":auth})) as r:
+                          assert r.status==200
+              finally:
+                  server.shutdown()
+                  server.server_close()
           PY
