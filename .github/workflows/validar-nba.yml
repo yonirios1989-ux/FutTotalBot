@@ -14,6 +14,8 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m unittest discover -s tests -p test_nba_historicos.py -v
+      - run: python -m pip install -r requirements-nba.txt
+      - run: python -m unittest test_nba_provider_contract -v
   provider:
     needs: unit
     runs-on: ubuntu-latest
