@@ -4,6 +4,7 @@ import datetime as dt
 import json
 import math
 import statistics
+import time
 
 METRICS = {"puntos": ("PTS",), "rebotes": ("REB",), "asistencias": ("AST",),
            "triples": ("FG3M",), "tiros_libres": ("FTM",), "robos": ("STL",),
@@ -67,8 +68,17 @@ def fetch(player_id, seasons):
     from nba_api.stats.endpoints.playergamelog import PlayerGameLog
     rows = []
     for season in dict.fromkeys(seasons):
-        data = PlayerGameLog(player_id=player_id, season=season,
-                             season_type_all_star="Regular Season", timeout=30)
+        # Retry transient network failures only; never return partial seasons.
+        from requests.exceptions import Timeout, ConnectionError
+        for attempt in range(3):
+            try:
+                data = PlayerGameLog(player_id=player_id, season=season,
+                                     season_type_all_star="Regular Season", timeout=30)
+                break
+            except (Timeout, ConnectionError) as exc:
+                if attempt == 2:
+                    raise RuntimeError("Proveedor NBA no disponible; no se generan estadisticas") from exc
+                time.sleep(2 ** attempt)
         rows.extend(data.get_data_frames()[0].to_dict("records"))
     if not rows:
         raise RuntimeError("Proveedor sin registros; no se generan estadisticas")
