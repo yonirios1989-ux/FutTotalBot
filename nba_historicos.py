@@ -79,7 +79,11 @@ def fetch(player_id, seasons):
                 if attempt == 2:
                     raise RuntimeError("Proveedor NBA no disponible; no se generan estadisticas") from exc
                 time.sleep(2 ** attempt)
-        rows.extend(data.get_data_frames()[0].to_dict("records"))
+        frames = data.get_data_frames()
+        season_rows = frames[0].to_dict("records") if frames else []
+        if not season_rows:
+            raise RuntimeError(f"Proveedor sin registros para {season}; historial incompleto")
+        rows.extend(season_rows)
     if not rows:
         raise RuntimeError("Proveedor sin registros; no se generan estadisticas")
     return rows
