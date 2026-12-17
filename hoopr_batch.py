@@ -10,7 +10,6 @@ def ingest_batch(db,plays,boxes):
     rejected={}; stored=0
     with db:
         for game in sorted(groups.keys() | boxgroups.keys()):
-            db.execute("DELETE FROM nba_period_results WHERE source=? AND game=?",("hoopr",game))
             try:
                 result=normalize_game(groups[game],boxgroups[game])
             except (ValueError,KeyError,TypeError,OverflowError):
@@ -18,6 +17,7 @@ def ingest_batch(db,plays,boxes):
                 continue
             if result["rejected"]:
                 rejected.update(result["rejected"]); continue
+            db.execute("DELETE FROM nba_period_results WHERE source=? AND game=?",("hoopr",game))
             for r in result["rows"]:
                 db.execute("INSERT INTO nba_period_results VALUES(?,?,?,?,?,?,?)",
                     ("hoopr",game,r["period"],r["player_id"],r["PTS"],r["FG3M"],r["FTM"]))
