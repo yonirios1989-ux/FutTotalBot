@@ -24,8 +24,12 @@ def refresh(db, plays, boxes):
         result = ingest_batch(stage, plays, boxes)
         # Preserve the last verified snapshot for rejected games.
         games -= set(result["rejected"])
+        # Independently verified participation is useful even without events,
+        # but never replace an existing calendar for a rejected game.
+        existing = {r[0] for r in db.execute("SELECT DISTINCT game FROM nba_period_calendar WHERE source='hoopr'")} if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='nba_period_calendar'").fetchone() else set()
+        calendar_games = games | (set(result["rejected"]) - existing)
         count = stage.execute("SELECT game FROM nba_period_calendar WHERE source='hoopr'").fetchall()
-        count = sum(row[0] in games for row in count)
+        count = sum(row[0] in calendar_games for row in count)
         names = {}
         for row in sorted(boxes, key=lambda r: str(r["game_date"])):
             name = row.get("athlete_display_name")
@@ -41,9 +45,9 @@ def refresh(db, plays, boxes):
             catalog_init(db)
             db.executemany("INSERT OR REPLACE INTO player_catalog VALUES(?,?,?,?,?)",
                 [("nba", "hoopr", p, n, catalog_key(n)) for p,n in names.items()])
-            for table in ("nba_period_calendar", "nba_period_results"):
-                db.executemany("DELETE FROM "+table+" WHERE source='hoopr' AND game=?", [(g,) for g in games])
-            db.executemany("INSERT INTO nba_period_calendar VALUES(?,?,?,?,?)", [r for r in calendar if r[1] in games])
+            for table, selected in (("nba_period_calendar", calendar_games), ("nba_period_results", games)):
+                db.executemany("DELETE FROM "+table+" WHERE source='hoopr' AND game=?", [(g,) for g in selected])
+            db.executemany("INSERT INTO nba_period_calendar VALUES(?,?,?,?,?)", [r for r in calendar if r[1] in calendar_games])
             db.executemany("INSERT INTO nba_period_results VALUES(?,?,?,?,?,?,?)", [r for r in scores if r[1] in games])
         return {**result, "calendar": count, "catalog": len(names)}
     finally:
