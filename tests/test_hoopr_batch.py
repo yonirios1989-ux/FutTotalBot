@@ -11,5 +11,7 @@ class BatchTest(unittest.TestCase):
         self.assertEqual(ingest_batch(db,plays,boxes)["stored"],1)
         self.assertEqual(load(db,"hoopr","p",1)[0]["PTS"],3)
         self.assertIn("g",ingest_batch(db,plays,[])["rejected"])
-        self.assertEqual(load(db,"hoopr","p",1),[])
+        self.assertEqual(load(db,"hoopr","p",1)[0]["PTS"],3)
+        self.assertEqual(ingest_batch(db,plays,boxes)["stored"],1)
+        self.assertEqual(len(load(db,"hoopr","p",1)),1)
         db.close()
