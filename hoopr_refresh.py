@@ -13,12 +13,6 @@ def refresh(db, plays, boxes):
     games = {str(r["game_id"]) for r in boxes}
     if any(str(r["game_id"]) not in games for r in plays):
         raise ValueError("Events without completed box scores")
-    # Only use explicit provider names; never infer identity from another source.
-    names = {}
-    for row in sorted(boxes, key=lambda r: str(r["game_date"])):
-        name = row.get("athlete_display_name")
-        if isinstance(name, str) and name.strip():
-            names[str(row["athlete_id"])] = name.strip()
     # Existing helpers commit their transactions; stage on a private copy.
     stage = sqlite3.connect(":memory:")
     try:
@@ -28,7 +22,16 @@ def refresh(db, plays, boxes):
             stage.executemany("DELETE FROM nba_period_calendar WHERE source='hoopr' AND game=?", [(g,) for g in games])
         count = save_boxes(stage, boxes)
         result = ingest_batch(stage, plays, boxes)
-        # Copy only refreshed games, not unrelated database state.
+        # Preserve the last verified snapshot for rejected games.
+        games -= set(result["rejected"])
+        count = stage.execute("SELECT game FROM nba_period_calendar WHERE source='hoopr'").fetchall()
+        count = sum(row[0] in games for row in count)
+        names = {}
+        for row in sorted(boxes, key=lambda r: str(r["game_date"])):
+            name = row.get("athlete_display_name")
+            if str(row["game_id"]) in games and isinstance(name, str) and name.strip():
+                names[str(row["athlete_id"])] = name.strip()
+        # Copy only verified refreshed games, not unrelated database state.
         calendar = stage.execute("SELECT * FROM nba_period_calendar WHERE source='hoopr'").fetchall()
         scores = stage.execute("SELECT * FROM nba_period_results WHERE source='hoopr'").fetchall()
         from period_store import init as scores_init
