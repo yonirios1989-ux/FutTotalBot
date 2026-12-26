@@ -3,7 +3,12 @@ on:
   workflow_dispatch:
   push:
     branches: [nba-historicos-v1]
-    paths: [.github/workflows/pro-stats-release-check.yml]
+    paths:
+      - '.github/workflows/pro-stats-release-check.yml'
+      - '*.py'
+      - 'tests/**'
+      - 'requirements*.txt'
+      - '*.html'
 permissions:
   contents: read
 jobs:
@@ -11,6 +16,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
       - run: |
           python -m compileall -q pro_stats_web.py pro_stats_bootstrap.py stats_report.py catalog_import.py
           for module in catalog_import player_catalog paper_tracker rival_context stats_report history_windows sdhq_store sdhq_client; do
