@@ -16,6 +16,7 @@ jobs:
       - run: python -m unittest discover -s tests -p test_nba_historicos.py -v
       - run: python -m pip install -r requirements-nba.txt
       - run: python -m unittest test_nba_provider_contract -v
+      - run: python -m unittest discover -s tests -p test_nba_hoopr.py -v
   provider:
     needs: unit
     runs-on: ubuntu-latest
@@ -30,3 +31,23 @@ jobs:
         run: |
           python nba_historicos.py --player-id 2544 --season 2023-24 --metric puntos --line 20.5 --cutoff 2024-07-01 > nba-check.json
           python -c "import json; d=json.load(open('nba-check.json')); assert d['windows']['50']['valid'] == 50, d; print('50 valid historical records')"
+  hoopr-provider:
+    needs: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::hoopR, any::jsonlite
+          needs: check
+      - name: Verify historical ESPN data independently
+        run: |
+          python nba_hoopr.py --espn-id 1966 --season 2023-24 --metric puntos --line 20.5 --cutoff 2024-07-01 > hoopr-check.json
+          python -c "import json; d=json.load(open('hoopr-check.json')); assert d['id_namespace']=='ESPN'; assert d['windows']['50']['valid']==50; print('50 valid historical ESPN records')"
